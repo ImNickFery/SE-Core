@@ -90,17 +90,23 @@ pub fn extract_pes_packets(bytes: &[u8], target_pid: u16) -> Result<Vec<TsSubtit
 
     let flush = |buf: &mut Vec<u8>, dst: &mut Vec<TsSubtitlePacket>| {
         if buf.len() >= 9 && buf[0] == 0x00 && buf[1] == 0x00 && buf[2] == 0x01 {
+            let pes_len = u16::from_be_bytes([buf[4], buf[5]]) as usize;
+            let pay_end = if pes_len > 0 {
+                (6 + pes_len).min(buf.len())
+            } else {
+                buf.len()
+            };
             let hdr_data_len = buf[8] as usize;
             let pts = if (buf[7] & 0x80) != 0 && buf.len() >= 14 {
                 Some(decode_pts_90khz(&buf[9..14]))
             } else {
                 None
             };
-            let pay_start = (9 + hdr_data_len).min(buf.len());
+            let pay_start = (9 + hdr_data_len).min(pay_end);
             dst.push(TsSubtitlePacket {
                 pid: target_pid,
                 pts,
-                payload: buf[pay_start..].to_vec(),
+                payload: buf[pay_start..pay_end].to_vec(),
             });
         }
         buf.clear();
