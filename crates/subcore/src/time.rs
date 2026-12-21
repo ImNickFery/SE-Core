@@ -307,8 +307,17 @@ impl Timestamp {
             (false, s)
         };
 
-        // Split fractional part (accepts ',' or '.' or last ':' when 4 parts not needed).
-        let (hms_part, frac_micros) = if let Some(idx) = rest.rfind([',', '.']) {
+        // Check 4-part `H:MM:SS:ms` (e.g. Subtitle Edit TimeCodeParseTest: "0:0:1:5" -> 1500 ms).
+        let (hms_part, frac_micros) = if let Some(idx) = rest.rfind([',', '.', '،']) {
+            let (left, right) = rest.split_at(idx);
+            let sep_len = rest[idx..].chars().next().map_or(1, char::len_utf8);
+            let frac_digits = &right[sep_len..];
+            let us = parse_fraction_micros(frac_digits)
+                .ok_or_else(|| SubError::InvalidTimestamp(s.to_string()))?;
+            (left, us)
+        } else if rest.bytes().filter(|&b| b == b':').count() == 3
+            && let Some(idx) = rest.rfind(':')
+        {
             let (left, right) = rest.split_at(idx);
             let frac_digits = &right[1..];
             let us = parse_fraction_micros(frac_digits)
@@ -365,13 +374,23 @@ impl Timestamp {
     }
 
     /// Parses a timestamp specifically permitting malformed SRT quirks like
-    /// extra spaces around colons (`00:01 :02,340`), semicolon decimal separators,
+    /// extra spaces around colons (`00:01 :02,340`), semicolon or Arabic comma decimal separators,
+    /// dot-separated HMS (`00.00.01,000`), OCR letter `O` for `0`, zero-width spaces / BOM,
     /// or missing leading zeros.
     pub fn parse_permissive_srt(input: &str) -> Result<Self> {
-        let cleaned: String = input
-            .trim()
-            .replace(';', ",")
-            .replace([' ', '\t'], "");
+        let mut cleaned = String::with_capacity(input.len());
+        for ch in input.chars() {
+            match ch {
+                ' ' | '\t' | '\u{200B}' | '\u{FEFF}' => {}
+                ';' | '،' => cleaned.push(','),
+                'O' | 'o' => cleaned.push('0'),
+                _ => cleaned.push(ch),
+            }
+        }
+        // Normalize dot-separated HMS like `00.00.01,000` -> `00:00:01,000`.
+        if cleaned.bytes().filter(|&b| b == b'.').count() == 2 && !cleaned.contains(':') {
+            cleaned = cleaned.replace('.', ":");
+        }
         Self::parse_any(&cleaned)
     }
 

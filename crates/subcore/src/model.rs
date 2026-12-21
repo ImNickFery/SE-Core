@@ -292,6 +292,15 @@ impl Color {
             let a = if ass.len() > 6 { 255 - ass_a } else { 255 };
             return Some(Self { r, g, b, a });
         }
+        // SSA decimal numeric BGR color (e.g. "255" = red, "16711680" = blue).
+        if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+            && let Ok(v) = s.parse::<u32>()
+        {
+            let r = (v & 0xFF) as u8;
+            let g = ((v >> 8) & 0xFF) as u8;
+            let b = ((v >> 16) & 0xFF) as u8;
+            return Some(Self::rgb(r, g, b));
+        }
         match s.to_ascii_lowercase().as_str() {
             "white" => Some(Self::WHITE),
             "black" => Some(Self::BLACK),

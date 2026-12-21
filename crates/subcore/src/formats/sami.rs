@@ -79,6 +79,7 @@ impl SubtitleFormat for SamiFormat {
         }
 
         let body_end = lower.find("</body>").unwrap_or(text.len());
+        let mut raw_entries: Vec<(i64, Option<String>, String, bool)> = Vec::new();
         for i in 0..syncs.len() {
             let (start_ms, content_start, _) = syncs[i];
             let content_end = syncs
@@ -90,23 +91,45 @@ impl SubtitleFormat for SamiFormat {
                 continue;
             }
             let raw_body = &text[content_start..content_end];
+            let is_clear_nbsp = raw_body.to_ascii_lowercase().contains("&nbsp;");
             let (class_name, cleaned) = parse_sami_body(raw_body);
+            raw_entries.push((start_ms, class_name, cleaned, is_clear_nbsp));
+        }
 
-            // Empty / `&nbsp;` sync blocks mark the END of the previous cue.
+        // Check whether this SAMI file is a timing-only template (all entries empty / `&nbsp;`).
+        let has_any_text = raw_entries.iter().any(|(_, _, t, _)| !t.trim().is_empty());
+
+        for i in 0..raw_entries.len() {
+            let (start_ms, ref class_name, ref cleaned, is_clear_nbsp) = raw_entries[i];
+
             if cleaned.trim().is_empty() {
-                if let Some(last) = sub.cues.last_mut() {
+                if let Some(last) = sub.cues.last_mut()
+                    && (is_clear_nbsp || has_any_text)
+                {
                     let end_ts = Timestamp::from_millis(start_ms);
                     if end_ts > last.start {
                         last.end = end_ts;
                     }
                 }
+                // Timing-only template: non-`&nbsp;` empty SYNC starts an empty subtitle cue.
+                if !has_any_text && !is_clear_nbsp {
+                    let start = Timestamp::from_millis(start_ms);
+                    let end = raw_entries
+                        .get(i + 1)
+                        .map(|e| Timestamp::from_millis(e.0))
+                        .filter(|&e| e > start)
+                        .unwrap_or(start + Timestamp::from_millis(3000));
+                    let mut cue = Cue::new(sub.cues.len() + 1, start, end, String::new());
+                    cue.style = class_name.clone();
+                    sub.cues.push(cue);
+                }
                 continue;
             }
 
             let start = Timestamp::from_millis(start_ms);
-            let default_end = syncs
+            let default_end = raw_entries
                 .get(i + 1)
-                .map(|s| Timestamp::from_millis(s.0))
+                .map(|e| Timestamp::from_millis(e.0))
                 .filter(|&e| e > start)
                 .unwrap_or(start + Timestamp::from_millis(3000));
 
@@ -116,8 +139,8 @@ impl SubtitleFormat for SamiFormat {
                 last.end = start;
             }
 
-            let mut cue = Cue::new(sub.cues.len() + 1, start, default_end, cleaned);
-            cue.style = class_name;
+            let mut cue = Cue::new(sub.cues.len() + 1, start, default_end, cleaned.clone());
+            cue.style = class_name.clone();
             sub.cues.push(cue);
         }
 

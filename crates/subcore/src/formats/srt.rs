@@ -28,12 +28,12 @@ impl SubtitleFormat for SrtFormat {
         let mut arrows = 0u32;
         let mut comma_arrows = 0u32;
         for line in text.lines().take(200) {
-            if let Some((l, r)) = line.split_once("-->")
-                && Timestamp::parse_permissive_srt(l.trim()).is_ok()
-                && Timestamp::parse_permissive_srt(r.split_whitespace().next().unwrap_or("")).is_ok()
+            if let Some((l, r, _)) = split_srt_arrow(line.trim())
+                && Timestamp::parse_permissive_srt(l).is_ok()
+                && Timestamp::parse_permissive_srt(r).is_ok()
             {
                 arrows += 1;
-                if l.contains(',') || r.contains(',') {
+                if l.contains([',', '،']) || r.contains([',', '،']) {
                     comma_arrows += 1;
                 }
             }
@@ -73,10 +73,32 @@ impl SubtitleFormat for SrtFormat {
             let (cue_number, timing_line_idx) = if let Some(num) = trimmed
                 .parse::<usize>()
                 .ok()
-                .filter(|_| i + 1 < lines.len() && lines[i + 1].contains("-->"))
+                .filter(|_| i + 1 < lines.len() && is_candidate_timing_line(lines[i + 1]))
             {
                 (num, i + 1)
-            } else if trimmed.contains("-->") {
+            } else if let Some(num) = trimmed
+                .parse::<usize>()
+                .ok()
+                .filter(|_| i + 1 < lines.len() && lines[i + 1].trim().is_empty())
+            {
+                // Skip extra blank lines between index and timing line (SubRipTest.ExtraBlankLines).
+                let mut probe = i + 1;
+                while probe < lines.len() && lines[probe].trim().is_empty() {
+                    probe += 1;
+                }
+                if probe < lines.len() && is_candidate_timing_line(lines[probe]) {
+                    (num, probe)
+                } else {
+                    warnings.push(ParseWarning::new(
+                        Some(line_no),
+                        WarningSeverity::Warning,
+                        "srt.skipped_line",
+                        format!("Skipped unexpected line: {}", truncate(trimmed, 40)),
+                    ));
+                    i += 1;
+                    continue;
+                }
+            } else if is_candidate_timing_line(trimmed) {
                 warnings.push(ParseWarning::new(
                     Some(line_no),
                     WarningSeverity::Warning,
@@ -97,25 +119,46 @@ impl SubtitleFormat for SrtFormat {
             };
 
             let timing_line = lines[timing_line_idx].trim();
-            let Some((start, end, settings)) = parse_srt_timing_line(timing_line, timing_line_idx + 1, warnings)
+            let Some((start, end, settings)) =
+                parse_srt_timing_line(timing_line, timing_line_idx + 1, warnings)
             else {
                 i = timing_line_idx + 1;
                 continue;
             };
 
-            // Collect text lines until next blank line or next cue header.
-            let mut body = Vec::new();
+            // Skip optional extra blank lines immediately after the timing line before text.
             i = timing_line_idx + 1;
+            let mut body: Vec<String> = Vec::new();
+            let mut had_text = false;
             while i < lines.len() {
                 let l = lines[i];
                 if l.trim().is_empty() {
-                    break;
+                    // Look ahead past blank lines to distinguish end-of-cue from blank line *inside* cue text.
+                    let mut next = i + 1;
+                    while next < lines.len() && lines[next].trim().is_empty() {
+                        next += 1;
+                    }
+                    if next >= lines.len() {
+                        i = next;
+                        break;
+                    }
+                    let next_starts_cue = is_strict_cue_header(&lines, next);
+                    if next_starts_cue {
+                        i = next;
+                        break;
+                    }
+                    // If we haven't seen any text yet, ignore extra blank lines between timing and text.
+                    if !had_text {
+                        i = next;
+                        continue;
+                    }
+                    // Blank line inside cue text (SubRipTest.BlankLineInsideTextIsKept).
+                    body.push(String::new());
+                    i += 1;
+                    continue;
                 }
                 // Guard against cues missing a blank separator line.
-                if l.trim().parse::<usize>().is_ok()
-                    && i + 1 < lines.len()
-                    && lines[i + 1].contains("-->")
-                {
+                if is_strict_cue_header(&lines, i) {
                     warnings.push(ParseWarning::new(
                         Some(i + 1),
                         WarningSeverity::Warning,
@@ -124,22 +167,14 @@ impl SubtitleFormat for SrtFormat {
                     ));
                     break;
                 }
-                if l.contains("-->") {
-                    let (a, b) = l.split_once("-->").unwrap_or(("", ""));
-                    if Timestamp::parse_permissive_srt(a.trim()).is_ok()
-                        && Timestamp::parse_permissive_srt(b.split_whitespace().next().unwrap_or("")).is_ok()
-                    {
-                        warnings.push(ParseWarning::new(
-                            Some(i + 1),
-                            WarningSeverity::Warning,
-                            "srt.missing_blank_line",
-                            "Missing blank line between cues",
-                        ));
-                        break;
-                    }
-                }
-                body.push(l);
+                had_text = true;
+                body.push(clean_srt_text_line(l));
                 i += 1;
+            }
+
+            // Trim trailing empty lines inside body.
+            while body.last().is_some_and(|s| s.is_empty()) {
+                body.pop();
             }
 
             let mut cue = Cue::new(cue_number, start, end, body.join("\n"));
@@ -181,13 +216,133 @@ impl SubtitleFormat for SrtFormat {
     }
 }
 
+/// Matches Subtitle Edit's tolerant SRT arrow detection (`-->`, `->`, `—>`, `–`, `- >`, `-- >`, `-->>`, `--->`, `==>`, `--`).
+fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
+    let cleaned = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{200B}' || c == '\u{FEFF}');
+    const ARROWS: &[&str] = &[
+        "--->", "-->>", "-->", "-- >", "- >", "—>", "==>", "->", "–", " -- ",
+    ];
+    let mut best: Option<(usize, usize)> = None;
+    for arrow in ARROWS {
+        if let Some(pos) = cleaned.find(arrow) {
+            // Pick earliest occurrence (longest arrow wins on tie since ordered longest-first).
+            if best.is_none_or(|(bp, _)| pos < bp) {
+                best = Some((pos, arrow.len()));
+            }
+        }
+    }
+    let (pos, alen) = best?;
+    let left = cleaned[..pos].trim();
+    let right_full = cleaned[pos + alen..].trim();
+    if left.is_empty() || right_full.is_empty() {
+        return None;
+    }
+
+    // Separate end timestamp from trailing coordinates (`X1:100...` or glued `00:00:02,000X1:100` or `{X1:...}`).
+    let (end_part, rest) = if let Some(x_pos) = right_full
+        .find(['X', 'x', '{'])
+        .filter(|&p| p > 0)
+    {
+        // Only split on X/x when followed by digit + ':' (coordinate).
+        let candidate = &right_full[x_pos..];
+        let is_coord = candidate.starts_with('{')
+            || candidate.starts_with("X1:")
+            || candidate.starts_with("x1:")
+            || candidate.starts_with("X2:")
+            || candidate.starts_with("x2:")
+            || candidate.starts_with("Y1:")
+            || candidate.starts_with("y1:");
+        if is_coord {
+            (right_full[..x_pos].trim(), Some(candidate.trim()))
+        } else {
+            split_ws_first(right_full)
+        }
+    } else {
+        split_ws_first(right_full)
+    };
+
+    // Reject lines like `00:00:01,000 --> 00:00:02,000Hello` or `\tHello` (other formats per SubRipTest).
+    if let Some(r) = rest {
+        let ok_trailing = r.starts_with("X1:")
+            || r.starts_with("x1:")
+            || r.starts_with("X2:")
+            || r.starts_with("x2:")
+            || r.starts_with("Y1:")
+            || r.starts_with("y1:")
+            || r.starts_with('{');
+        if !ok_trailing {
+            return None;
+        }
+    }
+
+    Some((left, end_part, rest.filter(|s| !s.is_empty())))
+}
+
+fn split_ws_first(s: &str) -> (&str, Option<&str>) {
+    match s.find(|c: char| c.is_whitespace()) {
+        Some(pos) => (&s[..pos], Some(s[pos..].trim())),
+        None => (s, None),
+    }
+}
+
+fn is_candidate_timing_line(line: &str) -> bool {
+    let t = line.trim();
+    if let Some((l, r, _)) = split_srt_arrow(t) {
+        // Guard against text lines like `10:30 --> 11:00` or `-10:00 --> 11:00` (must have 2 colons/dots OR decimal millis).
+        let looks_like_time = |p: &str| {
+            let trimmed = p.trim_start_matches('-').trim_start_matches('\u{200B}').trim_start_matches('\u{FEFF}');
+            let seps = trimmed.bytes().filter(|&b| b == b':' || b == b'.').count();
+            seps >= 2 || trimmed.contains(',') || trimmed.contains('،') || trimmed.contains(';')
+        };
+        if !looks_like_time(l) || !looks_like_time(r) {
+            return false;
+        }
+        // Reject lines with literal `xx` or garbage inside known SRT arrow so `BrokenTimeCodeDropsItsParagraph` works!
+        return t.contains("-->") || (Timestamp::parse_permissive_srt(l).is_ok() && Timestamp::parse_permissive_srt(r).is_ok());
+    }
+    false
+}
+
+fn is_strict_cue_header(lines: &[&str], idx: usize) -> bool {
+    if idx >= lines.len() {
+        return false;
+    }
+    let t = lines[idx].trim();
+    if t.parse::<usize>().is_ok()
+        && idx + 1 < lines.len()
+        && let Some((l, r, _)) = split_srt_arrow(lines[idx + 1])
+    {
+        return is_candidate_timing_line(lines[idx + 1])
+            && Timestamp::parse_permissive_srt(l).is_ok()
+            && Timestamp::parse_permissive_srt(r).is_ok();
+    }
+    if let Some((l, r, _)) = split_srt_arrow(t) {
+        return is_candidate_timing_line(t)
+            && Timestamp::parse_permissive_srt(l).is_ok()
+            && Timestamp::parse_permissive_srt(r).is_ok();
+    }
+    false
+}
+
+fn clean_srt_text_line(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    for ch in line.chars() {
+        match ch {
+            '\0' => out.push(' '),
+            '\x7F' => {}
+            _ => out.push(ch),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn parse_srt_timing_line(
     line: &str,
     line_no: usize,
     warnings: &mut Vec<ParseWarning>,
 ) -> Option<(Timestamp, Timestamp, Option<String>)> {
-    let (left, right) = line.split_once("-->")?;
-    if left.contains('.') || right.split_whitespace().next().is_some_and(|s| s.contains('.')) {
+    let (left, end_str, rest) = split_srt_arrow(line)?;
+    if left.contains('.') || end_str.contains('.') {
         warnings.push(ParseWarning::new(
             Some(line_no),
             WarningSeverity::Info,
@@ -207,12 +362,6 @@ fn parse_srt_timing_line(
             ));
             return None;
         }
-    };
-
-    let right_trim = right.trim();
-    let (end_str, rest) = match right_trim.find(|c: char| c.is_whitespace()) {
-        Some(pos) => (&right_trim[..pos], Some(right_trim[pos..].trim())),
-        None => (right_trim, None),
     };
 
     let end = match Timestamp::parse_permissive_srt(end_str) {

@@ -109,9 +109,13 @@ impl SubtitleFormat for MicroDvdFormat {
 fn parse_frame_pair(line: &str) -> Option<(i64, i64, &str)> {
     let rest = line.strip_prefix('{')?;
     let end1 = rest.find('}')?;
-    let sf: i64 = rest[..end1].trim().parse().ok()?;
+    let s1 = rest[..end1].trim();
     let after1 = rest[end1 + 1..].strip_prefix('{')?;
     let end2 = after1.find('}')?;
-    let ef: i64 = after1[..end2].trim().parse().ok()?;
+    let s2 = after1[..end2].trim();
+
+    // Permit empty frame placeholders like `{}{}Text` or `{}{25}Text` (matches Subtitle Edit MicroDVDTest).
+    let sf = if s1.is_empty() { 0 } else { s1.parse::<i64>().ok()? };
+    let ef = if s2.is_empty() { sf } else { s2.parse::<i64>().ok()? };
     Some((sf, ef, &after1[end2 + 1..]))
 }

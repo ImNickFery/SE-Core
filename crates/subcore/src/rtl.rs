@@ -214,25 +214,117 @@ pub fn strip_bidi_controls(text: &str) -> String {
 
 /// Applies the requested [`BidiMode`] to each non-empty line in `text`.
 ///
-/// Existing directional control characters are cleaned first so repeated
-/// calls are completely idempotent.
+/// Matches Subtitle Edit's `Utilities.FixRtlViaUnicodeChars`:
+/// - Strips existing directional control characters first (fully idempotent).
+/// - Leaves ASS vector drawings (`{\p1}...`, `{\an8\p4}...`) untouched.
+/// - Leaves look-alike tags (`{\pos(...)}`, `{\pbo3}`, `{\fsp4}`, `{\p0}`) eligible for embedding.
+/// - Places directional marks **after** leading ASS override blocks (`{\i1}`, `{\an8}{\pos(10,20)}`)
+///   and **inside** matching outer HTML tags (`<i>...</i>`).
+/// - Leaves markup-only lines (`{\an8}`) untouched.
+/// - Treats unclosed `{...` braces as literal text.
 pub fn apply_bidi_mode(text: &str, mode: BidiMode) -> String {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| {
             let clean = strip_bidi_controls(line);
-            if mode == BidiMode::Strip || clean.trim().is_empty() || !line_is_rtl(&clean) {
+            if mode == BidiMode::Strip || clean.trim().is_empty() {
+                return clean;
+            }
+            if is_ass_drawing(&clean) {
+                return clean;
+            }
+            let (prefix, core, suffix) = split_outer_markup(&clean);
+            if core.trim().is_empty() || !line_is_rtl(core) {
                 return clean;
             }
             match mode {
                 BidiMode::Strip => clean,
-                BidiMode::RlePdf => format!("{RLE}{clean}{PDF}"),
-                BidiMode::Isolate => format!("{RLI}{clean}{PDI}"),
-                BidiMode::PrefixRlm => format!("{RLM}{clean}"),
+                BidiMode::RlePdf => format!("{prefix}{RLE}{core}{PDF}{suffix}"),
+                BidiMode::Isolate => format!("{prefix}{RLI}{core}{PDI}{suffix}"),
+                BidiMode::PrefixRlm => format!("{prefix}{RLM}{core}{suffix}"),
             }
         })
         .collect();
     lines.join("\n")
+}
+
+/// Detects an active ASS vector drawing command (`\p1`, `\p2`, ..., `\p9` — NOT `\pos`, `\pbo`, `\p0`, `\fsp`).
+fn is_ass_drawing(line: &str) -> bool {
+    let mut i = 0;
+    let bytes = line.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'{'
+            && let Some(end_rel) = line[i..].find('}')
+        {
+            let tag = &line[i + 1..i + end_rel];
+            if tag.starts_with('\\') {
+                for cmd in tag.split('\\') {
+                    if let Some(rest) = cmd.strip_prefix('p')
+                        && let Some(first) = rest.chars().next()
+                        && ('1'..='9').contains(&first)
+                        && rest.chars().all(|c| c.is_ascii_digit())
+                    {
+                        return true;
+                    }
+                }
+            }
+            i += end_rel + 1;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Splits a line into `(leading_markup, inner_text, trailing_markup)` so BiDi controls
+/// sit after leading ASS `{\...}` blocks and inside outer HTML tags like `<i>...</i>`.
+fn split_outer_markup(line: &str) -> (&str, &str, &str) {
+    let mut start = 0usize;
+    let mut end = line.len();
+
+    // Advance past leading ASS override blocks `{\...}` and opening HTML tags `<...>`.
+    loop {
+        let slice = &line[start..end];
+        if slice.starts_with("{\\")
+            && let Some(rel) = slice.find('}')
+        {
+            start += rel + 1;
+            continue;
+        }
+        if slice.starts_with('<')
+            && !slice.starts_with("</")
+            && let Some(rel) = slice.find('>')
+        {
+            let inner = slice[1..rel].trim();
+            let name = inner
+                .split(|c: char| c.is_whitespace() || c == '.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(name.as_str(), "i" | "b" | "u" | "s" | "font" | "v" | "c") {
+                start += rel + 1;
+                continue;
+            }
+        }
+        break;
+    }
+
+    // Retreat past trailing closing HTML tags `</...>`.
+    loop {
+        let slice = &line[start..end];
+        if slice.ends_with('>')
+            && let Some(open) = slice.rfind("</")
+        {
+            let inner = slice[open + 2..slice.len() - 1].trim().to_ascii_lowercase();
+            if matches!(inner.as_str(), "i" | "b" | "u" | "s" | "font" | "v" | "c") {
+                end = start + open;
+                continue;
+            }
+        }
+        break;
+    }
+
+    (&line[..start], &line[start..end], &line[end..])
 }
 
 /// Normalizes Persian (Farsi) text:
