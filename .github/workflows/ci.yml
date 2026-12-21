@@ -1,0 +1,106 @@
+name: CI (Ubuntu 26.04 + Rust 1.100.1)
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test, Clippy & Release Smoke Tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Ubuntu version
+        run: lsb_release -a
+
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Strict Clippy check
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit and integration tests
+        run: cargo test --workspace --all-targets -- --nocapture
+
+      - name: Run doc tests
+        run: cargo test --workspace --doc
+
+      - name: Build release binaries
+        run: cargo build --release --workspace
+
+      - name: End-to-end subtool CLI smoke tests
+        run: |
+          set -euo pipefail
+          BIN=./target/release/subtool
+          WORK=$(mktemp -d)
+          trap 'rm -rf "$WORK"' EXIT
+
+          echo "=== formats ==="
+          "$BIN" formats
+
+          cat > "$WORK/en.srt" << 'EOF'
+          1
+          00:00:01,000 --> 00:00:03,500
+          Hello ,world ..   <i>test</i>
+
+          2
+          00:00:03,200 --> 00:00:06,000
+          Second line with an overlap
+          EOF
+
+          cat > "$WORK/fa.srt" << 'EOF'
+          1
+          00:00:01,000 --> 00:00:03,500
+          سلام دنیا، مي خواهم كتاب هاي جديدم را بخوانم?
+
+          2
+          00:00:04,000 --> 00:00:06,500
+          اين خيلي خوب است, 123
+          EOF
+
+          echo "=== info ==="
+          "$BIN" info "$WORK/fa.srt"
+
+          echo "=== fix EN (dry-run + real) ==="
+          "$BIN" fix "$WORK/en.srt" "$WORK/en.fixed.srt" --dry-run
+          "$BIN" fix "$WORK/en.srt" "$WORK/en.fixed.srt"
+
+          echo "=== fix FA (persian + bidi rle) ==="
+          "$BIN" fix "$WORK/fa.srt" "$WORK/fa.fixed.srt" --rules persian,rtl-bidi --bidi rle --persian-digits
+
+          echo "=== qc ==="
+          "$BIN" qc "$WORK/en.fixed.srt" --profile netflix-en
+          "$BIN" qc "$WORK/fa.fixed.srt" --profile netflix-fa
+
+          echo "=== convert across formats (incl. binary EBU STL & CEA-608 SCC) ==="
+          for ext in vtt ass ssa smi sbv srv3 scc stl sub ttml lrc csv json txt; do
+            "$BIN" convert "$WORK/en.fixed.srt" "$WORK/out.$ext" --fps 25
+            test -s "$WORK/out.$ext"
+            "$BIN" info "$WORK/out.$ext" | head -n 4
+          done
+
+          echo "=== sync (multi-point linear drift) ==="
+          "$BIN" sync "$WORK/en.fixed.srt" "$WORK/synced.srt" \
+            --point 00:00:01,000=00:00:02,000 \
+            --point 00:00:06,000=00:00:08,000
+
+          echo "=== merge-bilingual ==="
+          "$BIN" merge-bilingual "$WORK/en.fixed.srt" "$WORK/fa.fixed.srt" "$WORK/dual.srt" --color "#FFFF00"
+
+          echo "=== replace ==="
+          "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep.srt" "world" "universe" --whole-word
+
+          echo "=== ALL SMOKE TESTS PASSED ==="

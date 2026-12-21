@@ -1,0 +1,17 @@
+[package]
+name = "subtool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Headless CLI for subcore (inspired by Subtitle Edit's seconv)"
+
+[[bin]]
+name = "subtool"
+path = "src/main.rs"
+
+[dependencies]
+subcore = { path = "../subcore" }
+
+[lints]
+workspace = true

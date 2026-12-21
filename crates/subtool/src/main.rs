@@ -1,0 +1,356 @@
+//! `subtool` — headless subtitle processing CLI powered by `subcore`.
+
+use std::env;
+use std::path::Path;
+use std::process::ExitCode;
+use subcore::encoding::Encoding;
+use subcore::fix::{FixOptions, FixRule, apply_fixes};
+use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
+use subcore::ops::merge_bilingual;
+use subcore::qc::{QcProfile, check_qc};
+use subcore::rtl::{BidiMode, detect_script};
+use subcore::search::{SearchOptions, replace_all};
+use subcore::sync::{LinearSync, change_frame_rate, shift_all};
+use subcore::time::{FrameRate, Timestamp};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        print_help();
+        return ExitCode::SUCCESS;
+    }
+
+    let reg = FormatRegistry::with_builtins();
+    let res = match args[0].as_str() {
+        "formats" => cmd_formats(&reg),
+        "info" => cmd_info(&reg, &args[1..]),
+        "convert" => cmd_convert(&reg, &args[1..]),
+        "fix" => cmd_fix(&reg, &args[1..]),
+        "qc" => cmd_qc(&reg, &args[1..]),
+        "sync" => cmd_sync(&reg, &args[1..]),
+        "merge-bilingual" => cmd_merge_bilingual(&reg, &args[1..]),
+        "replace" => cmd_replace(&reg, &args[1..]),
+        other => Err(format!("unknown command: {other} (run `subtool --help`)")),
+    };
+
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_help() {
+    println!(
+        "\
+subtool 0.1.0 — ultra-fast Rust subtitle engine CLI (powered by subcore)
+
+USAGE:
+  subtool formats
+  subtool info <input>
+  subtool convert <input> <output> [--format ID] [--encoding ENC] [--fps FPS] [--crlf]
+  subtool fix <input> <output> [--rules RULE1,RULE2] [--dry-run] [--bidi strip|rle|isolate|rlm] [--persian-digits]
+  subtool qc <input> [--profile netflix-en|netflix-fa|bbc|ebu]
+  subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
+  subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
+  subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]"
+    );
+}
+
+fn cmd_formats(reg: &FormatRegistry) -> Result<(), String> {
+    println!("{:<12} {:<28} {:<16} TIMING", "ID", "NAME", "EXTENSIONS");
+    for f in reg.all() {
+        let timing = if f.is_binary() {
+            "binary"
+        } else if f.is_frame_based() {
+            "frame-based"
+        } else {
+            "time-based"
+        };
+        println!(
+            "{:<12} {:<36} {:<16} {}",
+            f.id(),
+            f.name(),
+            f.extensions().join(", "),
+            timing
+        );
+    }
+    Ok(())
+}
+
+fn cmd_info(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("missing <input> path")?;
+    let report = reg
+        .parse_file(Path::new(path), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let sample: String = report
+        .subtitle
+        .cues
+        .iter()
+        .take(50)
+        .map(|c| c.plain_text())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let script = detect_script(&sample);
+    let qc = check_qc(&report.subtitle, &QcProfile::NETFLIX_EN);
+
+    println!("File:       {path}");
+    println!("Format:     {} ({}, confidence {}%)", report.format_name, report.format_id, report.confidence);
+    println!("Encoding:   {}", report.encoding.name());
+    println!("Script:     {:?} (lang hint: {})", script, script.lang_hint());
+    println!("Cues:       {}", report.subtitle.len());
+    if let Some(span) = report.subtitle.total_span() {
+        println!("Span:       {}", span.format_srt());
+    }
+    println!("Avg CPS:    {:.2} (max {:.2})", qc.avg_cps, qc.max_cps);
+    println!("Warnings:   {}", report.warnings.len());
+    for w in report.warnings.iter().take(10) {
+        println!("  - {w}");
+    }
+    Ok(())
+}
+
+fn cmd_convert(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool convert <input> <output> [--format ID] [--encoding ENC] [--fps FPS] [--crlf]".into());
+    }
+    let input = &args[0];
+    let output = &args[1];
+    let mut format = None;
+    let mut save_opts = SaveOptions::default();
+
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--format" => {
+                i += 1;
+                format = args.get(i).cloned();
+            }
+            "--encoding" => {
+                i += 1;
+                let s = args.get(i).ok_or("missing encoding value")?;
+                save_opts.encoding = Encoding::parse(s).map_err(|e| e.to_string())?;
+            }
+            "--fps" => {
+                i += 1;
+                let s = args.get(i).ok_or("missing fps value")?;
+                save_opts.frame_rate = Some(FrameRate::parse(s).map_err(|e| e.to_string())?);
+            }
+            "--crlf" => save_opts.line_ending = "\r\n",
+            other => return Err(format!("unknown flag: {other}")),
+        }
+        i += 1;
+    }
+
+    let report = reg
+        .parse_file(Path::new(input), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    reg.save_file(
+        &report.subtitle,
+        Path::new(output),
+        format.as_deref(),
+        &save_opts,
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "Converted {} ({}) -> {output} ({} cues, {})",
+        input,
+        report.format_id,
+        report.subtitle.len(),
+        save_opts.encoding.name()
+    );
+    Ok(())
+}
+
+fn cmd_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool fix <input> <output> [--rules ...] [--dry-run] [--bidi ...] [--persian-digits]".into());
+    }
+    let input = &args[0];
+    let output = &args[1];
+    let mut opts = FixOptions::default();
+
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rules" => {
+                i += 1;
+                let list = args.get(i).ok_or("missing --rules value")?;
+                if list.eq_ignore_ascii_case("all") {
+                    opts.rules = FixRule::default_rules();
+                    opts.rules.push(FixRule::FixPersianText);
+                    opts.rules.push(FixRule::FixOcrCommonErrors);
+                    opts.rules.push(FixRule::FixRtlBiDi);
+                } else {
+                    let mut rules = Vec::new();
+                    for tok in list.split(',') {
+                        let r = FixRule::from_id(tok)
+                            .ok_or_else(|| format!("unknown fix rule: {tok}"))?;
+                        rules.push(r);
+                    }
+                    opts.rules = rules;
+                }
+            }
+            "--dry-run" => opts.dry_run = true,
+            "--persian-digits" => opts.persian_digits = true,
+            "--bidi" => {
+                i += 1;
+                opts.bidi_mode = match args.get(i).map(String::as_str) {
+                    Some("strip") => BidiMode::Strip,
+                    Some("rle") => BidiMode::RlePdf,
+                    Some("isolate") => BidiMode::Isolate,
+                    Some("rlm") => BidiMode::PrefixRlm,
+                    _ => return Err("valid --bidi values: strip, rle, isolate, rlm".into()),
+                };
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+        i += 1;
+    }
+
+    let mut report = reg
+        .parse_file(Path::new(input), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let fix_report = apply_fixes(&mut report.subtitle, &opts);
+    println!("Changes: {}", fix_report.total_changes());
+    for c in fix_report.changes.iter().take(25) {
+        println!("  [cue #{}] {}: {:?} -> {:?}", c.cue_number, c.rule.id(), c.before, c.after);
+    }
+    if !opts.dry_run {
+        reg.save_file(&report.subtitle, Path::new(output), None, &SaveOptions::default())
+            .map_err(|e| e.to_string())?;
+        println!("Saved fixed subtitle to {output}");
+    } else {
+        println!("Dry run complete; no file written.");
+    }
+    Ok(())
+}
+
+fn cmd_qc(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("missing <input> path")?;
+    let mut profile = QcProfile::NETFLIX_EN;
+    if args.len() >= 3 && args[1] == "--profile" {
+        profile = QcProfile::by_name(&args[2])
+            .ok_or_else(|| format!("unknown QC profile: {}", args[2]))?;
+    }
+
+    let report = reg
+        .parse_file(Path::new(path), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let qc = check_qc(&report.subtitle, &profile);
+    println!(
+        "QC Profile: {} | Errors: {} | Warnings: {} | Info: {} | Avg CPS: {:.2} | Max CPS: {:.2}",
+        profile.name, qc.error_count, qc.warning_count, qc.info_count, qc.avg_cps, qc.max_cps
+    );
+    for issue in &qc.issues {
+        println!("  [{:?}] cue #{} ({}): {}", issue.severity, issue.cue_number, issue.code, issue.message);
+    }
+    Ok(())
+}
+
+fn cmd_sync(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]".into());
+    }
+    let input = &args[0];
+    let output = &args[1];
+    let mut report = reg
+        .parse_file(Path::new(input), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+
+    let mut fps_from = None;
+    let mut fps_to = None;
+    let mut points = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--shift-ms" => {
+                i += 1;
+                let ms: i64 = args
+                    .get(i)
+                    .ok_or("missing --shift-ms value")?
+                    .parse()
+                    .map_err(|_| "invalid --shift-ms integer")?;
+                shift_all(&mut report.subtitle, Timestamp::from_millis(ms));
+            }
+            "--fps-from" => {
+                i += 1;
+                fps_from = Some(FrameRate::parse(args.get(i).ok_or("missing --fps-from")?).map_err(|e| e.to_string())?);
+            }
+            "--fps-to" => {
+                i += 1;
+                fps_to = Some(FrameRate::parse(args.get(i).ok_or("missing --fps-to")?).map_err(|e| e.to_string())?);
+            }
+            "--point" => {
+                i += 1;
+                let spec = args.get(i).ok_or("missing --point OLD=NEW")?;
+                let (old_s, new_s) = spec.split_once('=').ok_or("expected OLD=NEW")?;
+                let old_t = Timestamp::parse_any(old_s).map_err(|e| e.to_string())?;
+                let new_t = Timestamp::parse_any(new_s).map_err(|e| e.to_string())?;
+                points.push((old_t, new_t));
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+        i += 1;
+    }
+
+    if let (Some(src), Some(dst)) = (fps_from, fps_to) {
+        change_frame_rate(&mut report.subtitle, src, dst).map_err(|e| e.to_string())?;
+    }
+    if !points.is_empty() {
+        let model = LinearSync::fit_points(&points).map_err(|e| e.to_string())?;
+        println!("Applied linear sync: scale={:.8}, offset_ms={:.2}", model.scale, model.offset_us / 1000.0);
+        model.apply(&mut report.subtitle);
+    }
+
+    reg.save_file(&report.subtitle, Path::new(output), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Saved synced subtitle to {output}");
+    Ok(())
+}
+
+fn cmd_merge_bilingual(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 3 {
+        return Err("usage: subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]".into());
+    }
+    let color = if args.len() >= 5 && args[3] == "--color" {
+        Some(args[4].as_str())
+    } else {
+        None
+    };
+    let p = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let s = reg
+        .parse_file(Path::new(&args[1]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let merged = merge_bilingual(&p.subtitle, &s.subtitle, color, Timestamp::from_millis(250));
+    reg.save_file(&merged, Path::new(&args[2]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Merged {} bilingual cues -> {}", merged.len(), args[2]);
+    Ok(())
+}
+
+fn cmd_replace(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 4 {
+        return Err("usage: subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]".into());
+    }
+    let mut opts = SearchOptions::default();
+    for flag in &args[4..] {
+        match flag.as_str() {
+            "--case-sensitive" => opts.case_sensitive = true,
+            "--whole-word" => opts.whole_word = true,
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let mut report = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let n = replace_all(&mut report.subtitle, &args[2], &args[3], &opts);
+    reg.save_file(&report.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Replaced {n} occurrence(s) -> {}", args[1]);
+    Ok(())
+}
