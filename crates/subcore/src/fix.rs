@@ -46,6 +46,44 @@ pub enum FixRule {
     FixPersianText,
     /// Strip stray BiDi control marks or apply consistent RTL line wrapping.
     FixRtlBiDi,
+    /// Normalize `--` to em-dash (`—`) inside prose or `- ` at dialogue start.
+    FixDoubleDash,
+    /// Remove leading `>> ` / `>>> ` speaker markers.
+    FixDoubleGreaterThan,
+    /// Split two dialogue turns placed on the same line (`- Hi! - Bye!` → two lines).
+    FixDialogsOnOneLine,
+    /// Remove stray leading dialogue dash on single-line non-dialog cues.
+    FixHyphensRemoveDashSingleLine,
+    /// Reflow cues with 3 or more lines down to 2 balanced lines.
+    Fix3PlusLines,
+    /// Normalize music notation (`♫`, `# ` music wrappers) to `♪`.
+    FixMusicNotation,
+    /// Remove stray spaces inside numeric expressions (`10 : 30`, `3 , 5`, `1 000`).
+    RemoveSpaceBetweenNumbers,
+    /// Add missing opening `[` or `(` when a closing bracket/paren has no opener.
+    FixMissingOpenBracket,
+    /// Add missing opening or closing double quote `"` when odd count on a cue.
+    AddMissingQuotes,
+    /// Strip unnecessary leading `...` when previous cue ended a full sentence.
+    FixUnnecessaryLeadingDots,
+    /// Remove redundant periods after `!`, `?`, `,` (`!.` → `!`, `?.` → `?`, `,.` → `,`).
+    FixUnneededPeriods,
+    /// Add missing trailing `.` on narrative cues ending with a letter.
+    FixMissingPeriodsAtEndOfLine,
+    /// Capitalize first letter of a cue after previous cue ended with `.`/`!`/`?`.
+    FixStartWithUppercaseLetterAfterParagraph,
+    /// Capitalize first letter after `. `, `! `, `? ` inside a cue.
+    FixStartWithUppercaseLetterAfterPeriodInsideParagraph,
+    /// Capitalize first letter after `: ` in English text.
+    FixStartWithUppercaseLetterAfterColon,
+    /// Fix uppercase `I` mistakenly placed inside lowercase words (`thIs` → `this`).
+    FixUppercaseIInsideWords,
+    /// Close small inter-cue gaps (`<= min_gap_ms * 2`) to `min_gap_ms`.
+    FixShortGaps,
+    /// Merge consecutive very short cues into 2 balanced lines when duration & CPL allow.
+    FixShortLines,
+    /// Pair missing Spanish inverted question/exclamation marks (`¿` / `¡`).
+    FixSpanishInvertedMarks,
 }
 
 impl FixRule {
@@ -69,6 +107,25 @@ impl FixRule {
             Self::MergeSameTimeCodes => "merge-same-time",
             Self::FixPersianText => "persian",
             Self::FixRtlBiDi => "rtl-bidi",
+            Self::FixDoubleDash => "double-dash",
+            Self::FixDoubleGreaterThan => "double-greater-than",
+            Self::FixDialogsOnOneLine => "dialogs-on-one-line",
+            Self::FixHyphensRemoveDashSingleLine => "remove-dash-single-line",
+            Self::Fix3PlusLines => "fix-3plus-lines",
+            Self::FixMusicNotation => "music-notation",
+            Self::RemoveSpaceBetweenNumbers => "space-between-numbers",
+            Self::FixMissingOpenBracket => "missing-open-bracket",
+            Self::AddMissingQuotes => "missing-quotes",
+            Self::FixUnnecessaryLeadingDots => "unnecessary-leading-dots",
+            Self::FixUnneededPeriods => "unneeded-periods",
+            Self::FixMissingPeriodsAtEndOfLine => "missing-periods",
+            Self::FixStartWithUppercaseLetterAfterParagraph => "uppercase-after-paragraph",
+            Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => "uppercase-after-period",
+            Self::FixStartWithUppercaseLetterAfterColon => "uppercase-after-colon",
+            Self::FixUppercaseIInsideWords => "uppercase-i-inside-words",
+            Self::FixShortGaps => "short-gaps",
+            Self::FixShortLines => "short-lines",
+            Self::FixSpanishInvertedMarks => "spanish-inverted-marks",
         }
     }
 
@@ -92,6 +149,25 @@ impl FixRule {
             "merge-same-time" => Some(Self::MergeSameTimeCodes),
             "persian" | "farsi" | "fa" => Some(Self::FixPersianText),
             "rtl-bidi" | "rtl" | "bidi" => Some(Self::FixRtlBiDi),
+            "double-dash" => Some(Self::FixDoubleDash),
+            "double-greater-than" | ">>" => Some(Self::FixDoubleGreaterThan),
+            "dialogs-on-one-line" => Some(Self::FixDialogsOnOneLine),
+            "remove-dash-single-line" => Some(Self::FixHyphensRemoveDashSingleLine),
+            "fix-3plus-lines" | "3plus-lines" => Some(Self::Fix3PlusLines),
+            "music-notation" | "music" => Some(Self::FixMusicNotation),
+            "space-between-numbers" => Some(Self::RemoveSpaceBetweenNumbers),
+            "missing-open-bracket" => Some(Self::FixMissingOpenBracket),
+            "missing-quotes" => Some(Self::AddMissingQuotes),
+            "unnecessary-leading-dots" => Some(Self::FixUnnecessaryLeadingDots),
+            "unneeded-periods" => Some(Self::FixUnneededPeriods),
+            "missing-periods" => Some(Self::FixMissingPeriodsAtEndOfLine),
+            "uppercase-after-paragraph" => Some(Self::FixStartWithUppercaseLetterAfterParagraph),
+            "uppercase-after-period" => Some(Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph),
+            "uppercase-after-colon" => Some(Self::FixStartWithUppercaseLetterAfterColon),
+            "uppercase-i-inside-words" => Some(Self::FixUppercaseIInsideWords),
+            "short-gaps" => Some(Self::FixShortGaps),
+            "short-lines" => Some(Self::FixShortLines),
+            "spanish-inverted-marks" | "spanish" => Some(Self::FixSpanishInvertedMarks),
             _ => None,
         }
     }
@@ -103,22 +179,85 @@ impl FixRule {
         match self {
             Self::FixPersianText => 1,
             Self::FixOcrCommonErrors => 2,
-            Self::RemoveHearingImpaired => 3,
-            Self::TrimLines => 4,
-            Self::FixDuplicateSpaces => 5,
-            Self::FixUnbalancedTags => 6,
-            Self::FixEllipses => 7,
-            Self::FixDoubleApostrophes => 8,
-            Self::FixSpacesAroundPunctuation => 9,
-            Self::FixDialogueHyphens => 10,
-            Self::MergeSameTimeCodes => 11,
-            Self::RemoveEmptyLinesAndCues => 12,
-            Self::FixShortDisplayTimes => 13,
-            Self::FixLongDisplayTimes => 14,
-            Self::FixOverlappingTimecodes => 15,
-            Self::FixLongLines => 16,
-            Self::FixRtlBiDi => 17,
+            Self::FixUppercaseIInsideWords => 3,
+            Self::FixDoubleGreaterThan => 4,
+            Self::FixMusicNotation => 5,
+            Self::RemoveHearingImpaired => 6,
+            Self::TrimLines => 7,
+            Self::FixDuplicateSpaces => 8,
+            Self::RemoveSpaceBetweenNumbers => 9,
+            Self::FixUnbalancedTags => 10,
+            Self::FixEllipses => 11,
+            Self::FixUnneededPeriods => 12,
+            Self::FixDoubleApostrophes => 13,
+            Self::FixDoubleDash => 14,
+            Self::FixSpacesAroundPunctuation => 15,
+            Self::FixMissingOpenBracket => 16,
+            Self::AddMissingQuotes => 17,
+            Self::FixDialogsOnOneLine => 18,
+            Self::FixDialogueHyphens => 19,
+            Self::FixHyphensRemoveDashSingleLine => 20,
+            Self::MergeSameTimeCodes => 21,
+            Self::RemoveEmptyLinesAndCues => 22,
+            Self::FixUnnecessaryLeadingDots => 23,
+            Self::FixMissingPeriodsAtEndOfLine => 24,
+            Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => 25,
+            Self::FixStartWithUppercaseLetterAfterColon => 26,
+            Self::FixStartWithUppercaseLetterAfterParagraph => 27,
+            Self::FixSpanishInvertedMarks => 28,
+            Self::FixShortLines => 29,
+            Self::FixShortDisplayTimes => 30,
+            Self::FixLongDisplayTimes => 31,
+            Self::FixOverlappingTimecodes => 32,
+            Self::FixShortGaps => 33,
+            Self::Fix3PlusLines => 34,
+            Self::FixLongLines => 35,
+            Self::FixRtlBiDi => 36,
         }
+    }
+
+    /// Every available rule in canonical execution order.
+    pub fn all_rules() -> Vec<Self> {
+        let mut all = vec![
+            Self::FixPersianText,
+            Self::FixOcrCommonErrors,
+            Self::FixUppercaseIInsideWords,
+            Self::FixDoubleGreaterThan,
+            Self::FixMusicNotation,
+            Self::RemoveHearingImpaired,
+            Self::TrimLines,
+            Self::FixDuplicateSpaces,
+            Self::RemoveSpaceBetweenNumbers,
+            Self::FixUnbalancedTags,
+            Self::FixEllipses,
+            Self::FixUnneededPeriods,
+            Self::FixDoubleApostrophes,
+            Self::FixDoubleDash,
+            Self::FixSpacesAroundPunctuation,
+            Self::FixMissingOpenBracket,
+            Self::AddMissingQuotes,
+            Self::FixDialogsOnOneLine,
+            Self::FixDialogueHyphens,
+            Self::FixHyphensRemoveDashSingleLine,
+            Self::MergeSameTimeCodes,
+            Self::RemoveEmptyLinesAndCues,
+            Self::FixUnnecessaryLeadingDots,
+            Self::FixMissingPeriodsAtEndOfLine,
+            Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph,
+            Self::FixStartWithUppercaseLetterAfterColon,
+            Self::FixStartWithUppercaseLetterAfterParagraph,
+            Self::FixSpanishInvertedMarks,
+            Self::FixShortLines,
+            Self::FixShortDisplayTimes,
+            Self::FixLongDisplayTimes,
+            Self::FixOverlappingTimecodes,
+            Self::FixShortGaps,
+            Self::Fix3PlusLines,
+            Self::FixLongLines,
+            Self::FixRtlBiDi,
+        ];
+        all.sort_by_key(|r| r.priority());
+        all
     }
 
     /// Default safe rule set suitable for general-purpose subtitle cleanup.
@@ -276,6 +415,74 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
             }
             FixRule::FixOverlappingTimecodes => {
                 fix_overlaps(&mut working, opts.min_gap_ms, &mut report);
+            }
+            FixRule::FixDoubleDash => {
+                fix_text_rule(&mut working, rule, &mut report, fix_double_dash)
+            }
+            FixRule::FixDoubleGreaterThan => {
+                fix_text_rule(&mut working, rule, &mut report, fix_double_greater_than)
+            }
+            FixRule::FixDialogsOnOneLine => {
+                fix_text_rule(&mut working, rule, &mut report, fix_dialogs_on_one_line)
+            }
+            FixRule::FixHyphensRemoveDashSingleLine => {
+                fix_text_rule(&mut working, rule, &mut report, fix_remove_dash_single_line)
+            }
+            FixRule::Fix3PlusLines => {
+                let bo = BreakOptions {
+                    max_line_length: opts.max_line_length,
+                    single_line_max: opts.max_line_length,
+                    preserve_dialogue: false,
+                };
+                fix_text_rule(&mut working, rule, &mut report, |t| {
+                    if t.split('\n').count() >= 3 {
+                        auto_break_line(t, &bo)
+                    } else {
+                        t.to_string()
+                    }
+                })
+            }
+            FixRule::FixMusicNotation => {
+                fix_text_rule(&mut working, rule, &mut report, fix_music_notation)
+            }
+            FixRule::RemoveSpaceBetweenNumbers => {
+                fix_text_rule(&mut working, rule, &mut report, remove_space_between_numbers)
+            }
+            FixRule::FixMissingOpenBracket => {
+                fix_text_rule(&mut working, rule, &mut report, fix_missing_open_bracket)
+            }
+            FixRule::AddMissingQuotes => {
+                fix_text_rule(&mut working, rule, &mut report, add_missing_quotes)
+            }
+            FixRule::FixUnnecessaryLeadingDots => {
+                fix_unnecessary_leading_dots(&mut working, &mut report);
+            }
+            FixRule::FixUnneededPeriods => {
+                fix_text_rule(&mut working, rule, &mut report, fix_unneeded_periods)
+            }
+            FixRule::FixMissingPeriodsAtEndOfLine => {
+                fix_text_rule(&mut working, rule, &mut report, fix_missing_periods)
+            }
+            FixRule::FixStartWithUppercaseLetterAfterParagraph => {
+                fix_uppercase_after_paragraph(&mut working, &mut report);
+            }
+            FixRule::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => {
+                fix_text_rule(&mut working, rule, &mut report, fix_uppercase_after_period)
+            }
+            FixRule::FixStartWithUppercaseLetterAfterColon => {
+                fix_text_rule(&mut working, rule, &mut report, fix_uppercase_after_colon)
+            }
+            FixRule::FixUppercaseIInsideWords => {
+                fix_text_rule(&mut working, rule, &mut report, fix_uppercase_i_inside_words)
+            }
+            FixRule::FixShortGaps => {
+                fix_short_gaps(&mut working, opts.min_gap_ms, &mut report);
+            }
+            FixRule::FixShortLines => {
+                fix_short_lines(&mut working, opts.max_line_length, opts.max_duration_ms, &mut report);
+            }
+            FixRule::FixSpanishInvertedMarks => {
+                fix_text_rule(&mut working, rule, &mut report, fix_spanish_inverted_marks)
             }
         }
     }
@@ -634,4 +841,433 @@ fn fix_overlaps(sub: &mut Subtitle, min_gap_ms: i64, report: &mut FixReport) {
             }
         }
     }
+}
+
+fn fix_double_dash(text: &str) -> String {
+    text.split('\n')
+        .map(|l| {
+            let trimmed = l.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("--")
+                && !rest.starts_with('-')
+            {
+                let inner = rest.trim_start();
+                if inner.is_empty() {
+                    l.to_string()
+                } else {
+                    format!("- {inner}")
+                }
+            } else {
+                l.replace(" -- ", " — ")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn fix_double_greater_than(text: &str) -> String {
+    text.split('\n')
+        .map(|l| {
+            let mut s = l.trim_start();
+            let mut stripped = false;
+            while let Some(rest) = s.strip_prefix(">>") {
+                s = rest.trim_start_matches('>').trim_start();
+                stripped = true;
+            }
+            if stripped { s } else { l }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn fix_dialogs_on_one_line(text: &str) -> String {
+    text.split('\n')
+        .map(|line| {
+            let trimmed = line.trim();
+            if let Some(pos) = trimmed.find(" - ")
+                && pos > 0
+            {
+                let left = trimmed[..pos].trim_end();
+                let right = trimmed[pos + 3..].trim_start();
+                let left_ends_sentence = left
+                    .chars()
+                    .last()
+                    .is_some_and(|c| matches!(c, '.' | '?' | '؟' | '!' | '…' | '"'));
+                if left_ends_sentence
+                    && right.chars().next().is_some_and(|c| c.is_alphabetic() || c == '<')
+                {
+                    let l_pref = if left.starts_with('-') {
+                        left.to_string()
+                    } else {
+                        format!("- {left}")
+                    };
+                    return format!("{l_pref}\n- {right}");
+                }
+            }
+            line.to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn fix_remove_dash_single_line(text: &str) -> String {
+    if text.contains('\n') {
+        return text.to_string();
+    }
+    let trimmed = text.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("- ") {
+        rest.to_string()
+    } else if let Some(rest) = trimmed.strip_prefix("– ") {
+        rest.to_string()
+    } else if let Some(rest) = trimmed.strip_prefix("— ") {
+        rest.to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+fn fix_music_notation(text: &str) -> String {
+    text.split('\n')
+        .map(|line| {
+            let mut s = line.replace(['♫', '♬'], "♪");
+            let t = s.trim();
+            if t.starts_with("# ") && t.ends_with(" #") && t.len() > 4 {
+                s = format!("♪ {} ♪", t[2..t.len() - 2].trim());
+            } else if t.starts_with('*') && t.ends_with('*') && t.len() > 2 && !t[1..t.len() - 1].contains('*') {
+                s = format!("♪ {} ♪", t[1..t.len() - 1].trim());
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn remove_space_between_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == ' '
+            && i > 0
+            && i + 1 < chars.len()
+            && chars[i - 1].is_ascii_digit()
+            && chars[i + 1].is_ascii_digit()
+            && (i + 3 >= chars.len() || chars[i + 2].is_ascii_digit())
+            && (i + 4 >= chars.len() || chars[i + 3].is_ascii_digit())
+        {
+            // Collapse thousands separator space like `1 000` -> `1000` (3 trailing digits).
+            if i + 3 < chars.len()
+                && chars[i + 1].is_ascii_digit()
+                && chars[i + 2].is_ascii_digit()
+                && chars[i + 3].is_ascii_digit()
+                && (i + 4 == chars.len() || !chars[i + 4].is_ascii_digit())
+            {
+                i += 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn fix_missing_open_bracket(text: &str) -> String {
+    let mut s = text.to_string();
+    for (open, close) in [('[', ']'), ('(', ')')] {
+        let opens = s.chars().filter(|&c| c == open).count();
+        let closes = s.chars().filter(|&c| c == close).count();
+        if closes == opens + 1 && s.trim_end().ends_with(close) && !s.trim_start().starts_with(open) {
+            s = format!("{open}{s}");
+        }
+    }
+    s
+}
+
+fn add_missing_quotes(text: &str) -> String {
+    let quotes = text.chars().filter(|&c| c == '"').count();
+    if quotes != 1 {
+        return text.to_string();
+    }
+    let trimmed = text.trim();
+    if trimmed.starts_with('"') && !trimmed.ends_with('"') {
+        format!("{trimmed}\"")
+    } else if !trimmed.starts_with('"') && trimmed.ends_with('"') {
+        format!("\"{trimmed}")
+    } else {
+        text.to_string()
+    }
+}
+
+fn fix_unnecessary_leading_dots(sub: &mut Subtitle, report: &mut FixReport) {
+    for i in 1..sub.cues.len() {
+        let prev_ends_sentence = sub.cues[i - 1]
+            .plain_text()
+            .trim_end()
+            .chars()
+            .last()
+            .is_some_and(|c| matches!(c, '.' | '!' | '?' | '؟'));
+        let prev_ends_ellipsis = sub.cues[i - 1].plain_text().trim_end().ends_with("...");
+        if prev_ends_sentence && !prev_ends_ellipsis {
+            let trimmed = sub.cues[i].text.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("...") {
+                let after = rest.trim_start().to_string();
+                if !after.is_empty() {
+                    let before = sub.cues[i].text.clone();
+                    sub.cues[i].text = after.clone();
+                    report.changes.push(FixChange {
+                        cue_number: i + 1,
+                        rule: FixRule::FixUnnecessaryLeadingDots,
+                        before,
+                        after,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn fix_unneeded_periods(text: &str) -> String {
+    text.replace("!.", "!")
+        .replace("?.", "?")
+        .replace("؟.", "؟")
+        .replace(",.", ",")
+        .replace("،.", "،")
+}
+
+fn fix_missing_periods(text: &str) -> String {
+    let plain = crate::richtext::strip_tags(text);
+    let trimmed = plain.trim_end();
+    if trimmed.is_empty() || crate::rtl::line_is_rtl(trimmed) {
+        return text.to_string();
+    }
+    let last = trimmed.chars().last().unwrap();
+    if last.is_ascii_alphanumeric() && !text.trim_end().ends_with('>') {
+        format!("{}.", text.trim_end())
+    } else {
+        text.to_string()
+    }
+}
+
+fn fix_uppercase_after_paragraph(sub: &mut Subtitle, report: &mut FixReport) {
+    for i in 1..sub.cues.len() {
+        let prev = sub.cues[i - 1].plain_text();
+        let prev_end = prev.trim_end();
+        let sentence_ended = prev_end.ends_with('.') && !prev_end.ends_with("...")
+            || prev_end.ends_with('!')
+            || prev_end.ends_with('?');
+        if !sentence_ended || crate::rtl::line_is_rtl(&sub.cues[i].text) {
+            continue;
+        }
+        let after = capitalize_first_ascii_outside_tags(&sub.cues[i].text);
+        if after != sub.cues[i].text {
+            let before = sub.cues[i].text.clone();
+            sub.cues[i].text = after.clone();
+            report.changes.push(FixChange {
+                cue_number: i + 1,
+                rule: FixRule::FixStartWithUppercaseLetterAfterParagraph,
+                before,
+                after,
+            });
+        }
+    }
+}
+
+fn capitalize_first_ascii_outside_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    let mut done = false;
+    for ch in s.chars() {
+        if ch == '<' || ch == '{' {
+            in_tag = true;
+        }
+        if !done && !in_tag && ch.is_ascii_alphabetic() {
+            out.push(ch.to_ascii_uppercase());
+            done = true;
+        } else {
+            if !done && !in_tag && ch != ' ' && ch != '-' && ch != '"' && ch != '\'' {
+                done = true;
+            }
+            out.push(ch);
+        }
+        if ch == '>' || ch == '}' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn fix_uppercase_after_period(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut cap_next = false;
+    let mut in_tag = false;
+    for i in 0..chars.len() {
+        let ch = chars[i];
+        if ch == '<' || ch == '{' {
+            in_tag = true;
+        }
+        if !in_tag && cap_next && ch.is_ascii_alphabetic() {
+            out.push(ch.to_ascii_uppercase());
+            cap_next = false;
+        } else {
+            out.push(ch);
+            if !in_tag {
+                if matches!(ch, '!' | '?') {
+                    cap_next = true;
+                } else if ch == '.' {
+                    let is_ellipsis = (i > 0 && chars[i - 1] == '.')
+                        || (i + 1 < chars.len() && chars[i + 1] == '.');
+                    if !is_ellipsis {
+                        cap_next = true;
+                    }
+                } else if ch != ' ' && ch != '\n' {
+                    cap_next = false;
+                }
+            }
+        }
+        if ch == '>' || ch == '}' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn fix_uppercase_after_colon(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut after_colon = false;
+    let mut in_tag = false;
+    for ch in chars {
+        if ch == '<' || ch == '{' {
+            in_tag = true;
+        }
+        if !in_tag && after_colon && ch.is_ascii_alphabetic() {
+            out.push(ch.to_ascii_uppercase());
+            after_colon = false;
+        } else {
+            out.push(ch);
+            if !in_tag {
+                if ch == ':' {
+                    after_colon = true;
+                } else if ch != ' ' {
+                    after_colon = false;
+                }
+            }
+        }
+        if ch == '>' || ch == '}' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn fix_uppercase_i_inside_words(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_tag = false;
+    for i in 0..chars.len() {
+        let ch = chars[i];
+        if ch == '<' || ch == '{' {
+            in_tag = true;
+        }
+        if !in_tag
+            && ch == 'I'
+            && i > 0
+            && i + 1 < chars.len()
+            && chars[i - 1].is_ascii_lowercase()
+            && chars[i + 1].is_ascii_lowercase()
+        {
+            out.push('i');
+        } else {
+            out.push(ch);
+        }
+        if ch == '>' || ch == '}' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn fix_short_gaps(sub: &mut Subtitle, min_gap_ms: i64, report: &mut FixReport) {
+    let min_gap = Timestamp::from_millis(min_gap_ms);
+    let max_close = Timestamp::from_millis(min_gap_ms.saturating_mul(2).max(100));
+    for i in 0..sub.cues.len().saturating_sub(1) {
+        let gap = sub.cues[i + 1].start - sub.cues[i].end;
+        if gap > Timestamp::ZERO && gap < max_close && gap != min_gap && sub.cues[i + 1].start - min_gap > sub.cues[i].start {
+            let before = sub.cues[i].end.format_srt();
+            let new_end = sub.cues[i + 1].start - min_gap;
+            if new_end != sub.cues[i].end && new_end > sub.cues[i].start {
+                sub.cues[i].end = new_end;
+                report.changes.push(FixChange {
+                    cue_number: i + 1,
+                    rule: FixRule::FixShortGaps,
+                    before,
+                    after: new_end.format_srt(),
+                });
+            }
+        }
+    }
+}
+
+fn fix_short_lines(
+    sub: &mut Subtitle,
+    max_line_len: usize,
+    max_dur_ms: i64,
+    report: &mut FixReport,
+) {
+    let max_dur = Timestamp::from_millis(max_dur_ms);
+    let max_gap = Timestamp::from_millis(350);
+    let mut i = 0;
+    while i + 1 < sub.cues.len() {
+        let c1_lines = sub.cues[i].line_count();
+        let c2_lines = sub.cues[i + 1].line_count();
+        let gap = sub.cues[i + 1].start - sub.cues[i].end;
+        let combined_dur = sub.cues[i + 1].end - sub.cues[i].start;
+        let c1_len = crate::rtl::visible_char_count(&sub.cues[i].plain_text());
+        let c2_len = crate::rtl::visible_char_count(&sub.cues[i + 1].plain_text());
+
+        if c1_lines == 1
+            && c2_lines == 1
+            && c1_len <= max_line_len
+            && c2_len <= max_line_len
+            && (c1_len <= 18 || c2_len <= 18)
+            && gap <= max_gap
+            && combined_dur <= max_dur
+            && !sub.cues[i].text.trim_start().starts_with('-')
+            && !sub.cues[i + 1].text.trim_start().starts_with('-')
+        {
+            let before = sub.cues[i].text.clone();
+            let second = sub.cues.remove(i + 1);
+            sub.cues[i].end = second.end;
+            sub.cues[i].text = format!("{}\n{}", sub.cues[i].text.trim(), second.text.trim());
+            report.changes.push(FixChange {
+                cue_number: i + 1,
+                rule: FixRule::FixShortLines,
+                before,
+                after: sub.cues[i].text.clone(),
+            });
+            continue;
+        }
+        i += 1;
+    }
+}
+
+fn fix_spanish_inverted_marks(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.ends_with('?') && !trimmed.contains('¿') && !crate::rtl::line_is_rtl(trimmed) {
+        return format!("¿{trimmed}");
+    }
+    if trimmed.ends_with('!') && !trimmed.contains('¡') && !crate::rtl::line_is_rtl(trimmed) {
+        return format!("¡{trimmed}");
+    }
+    text.to_string()
 }

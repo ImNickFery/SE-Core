@@ -179,10 +179,7 @@ fn cmd_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
                 i += 1;
                 let list = args.get(i).ok_or("missing --rules value")?;
                 if list.eq_ignore_ascii_case("all") {
-                    opts.rules = FixRule::default_rules();
-                    opts.rules.push(FixRule::FixPersianText);
-                    opts.rules.push(FixRule::FixOcrCommonErrors);
-                    opts.rules.push(FixRule::FixRtlBiDi);
+                    opts.rules = FixRule::all_rules();
                 } else {
                     let mut rules = Vec::new();
                     for tok in list.split(',') {

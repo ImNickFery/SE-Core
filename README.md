@@ -11,7 +11,8 @@
 | مدیریت تگ‌ها و استایل | Regex روی رشته‌های HTML/ASS | **AST ساخت‌یافته (`RichText` / `Span` / `TextStyle`)** با تبدیل دقیق و ایمن |
 | فارسی / RTL / BiDi | اضافه‌شده به‌عنوان افزونه روی رشته‌ها | پشتیبانی بومی: تشخیص خودکار **Windows-1256**، تبدیل `ي`/`ك` به `ی`/`ک`، اصلاح نیم‌فاصله (`ZWNJ`)، علائم نگارشی فارسی و حالت‌های `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
 | تشخیص فرمت | زنجیرهٔ شرطی | رجیستری امتیازدهی‌شده (Confidence 0–100) + `ParseWarning` با شماره خط |
-| Fix Common Errors | اعمال مستقیم | دارای **Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent |
+| فرمت‌های پخش و وب | 429 فرمت (بسیاری legacy) | **20 کدک کامل** (شامل باینری **EBU STL**, **CEA-608 SCC**, **EBU-TT-D / IMSC 1.1**, **Whisper/AWS JSON**) |
+| Fix Common Errors | 42 فایل قانون | **36 قانون** با **اولویت‌بندی کانونیکال، Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent |
 | همگام‌سازی (Sync) | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)** و **Shot-Change Snapping** |
 | تاریخچه تغییرات | وابسته به UI | `HistoryStack` (Undo/Redo) داخلی در هسته |
 | ایمنی و وابستگی | .NET Runtime + ده‌ها پکیج | `#![forbid(unsafe_code)]` و **صفر وابستگی خارجی** (آماده برای CLI، GUI، WASM، Python/C FFI) |
@@ -21,7 +22,7 @@
 - `crates/subcore` — کتابخانه‌ی هسته (کاملاً مستقل و بدون وابستگی)
 - `crates/subtool` — ابزار خط فرمان (الهام‌گرفته از `seconv`)
 
-## فرمت‌های پشتیبانی‌شده (۱۸ کدک کامل Load + Save)
+## فرمت‌های پشتیبانی‌شده (۲۰ کدک کامل Load + Save)
 
 1. **SubRip** (`.srt`) — پارسر مقاوم در برابر فایل‌های ناقص و به‌هم‌ریخته
 2. **WebVTT** (`.vtt`) — پشتیبانی از `NOTE`، `STYLE`، `REGION`، تنظیمات cue و تگ `<v Speaker>`

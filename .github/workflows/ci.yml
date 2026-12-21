@@ -86,7 +86,7 @@ jobs:
           "$BIN" qc "$WORK/fa.fixed.srt" --profile netflix-fa
 
           echo "=== convert across formats (incl. binary EBU STL & CEA-608 SCC) ==="
-          for ext in vtt ass ssa smi sbv srv3 scc stl sub ttml lrc csv json txt; do
+          for ext in vtt ass ssa smi sbv srv3 scc stl ebuttd sub ttml lrc csv whisper json txt; do
             "$BIN" convert "$WORK/en.fixed.srt" "$WORK/out.$ext" --fps 25
             test -s "$WORK/out.$ext"
             "$BIN" info "$WORK/out.$ext" | head -n 4

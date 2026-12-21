@@ -3,6 +3,7 @@
 pub mod ass;
 pub mod csv;
 pub mod ebu_stl;
+pub mod ebu_tt_d;
 pub mod json;
 pub mod lrc;
 pub mod microdvd;
@@ -17,6 +18,7 @@ pub mod subviewer;
 pub mod tmplayer;
 pub mod ttml;
 pub mod vtt;
+pub mod whisper_json;
 
 use crate::encoding::{Encoding, decode_auto, decode_with, encode_with};
 use crate::error::{ParseWarning, Result, SubError, WarningSeverity};
@@ -171,6 +173,7 @@ impl FormatRegistry {
         reg.register(Box::new(srv3::Srv3Format));
         reg.register(Box::new(scc::SccFormat));
         reg.register(Box::new(ebu_stl::EbuStlFormat));
+        reg.register(Box::new(ebu_tt_d::EbuTtDFormat));
         reg.register(Box::new(microdvd::MicroDvdFormat));
         reg.register(Box::new(ttml::TtmlFormat));
         reg.register(Box::new(subviewer::SubViewerFormat));
@@ -178,6 +181,7 @@ impl FormatRegistry {
         reg.register(Box::new(tmplayer::TmPlayerFormat));
         reg.register(Box::new(lrc::LrcFormat));
         reg.register(Box::new(csv::CsvFormat));
+        reg.register(Box::new(whisper_json::WhisperJsonFormat));
         reg.register(Box::new(json::JsonFormat));
         reg.register(Box::new(plaintext::PlainTextFormat));
         reg

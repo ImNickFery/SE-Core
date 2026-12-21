@@ -31,6 +31,7 @@ pub mod rtl;
 pub mod search;
 pub mod sync;
 pub mod time;
+pub mod tools;
 
 pub use encoding::Encoding;
 pub use error::{ParseWarning, Result, SubError, WarningSeverity};
