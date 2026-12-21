@@ -173,8 +173,6 @@ jobs:
               UPPER=$(echo "${TARGET}" | tr '[:lower:]-' '[:upper:]_')
               export "CARGO_TARGET_${UPPER}_LINKER=${BIN}/${{ matrix.linker_env }}"
               export "CARGO_TARGET_${UPPER}_AR=${BIN}/llvm-ar"
-              export "CC_${TARGET}=${BIN}/${{ matrix.linker_env }}"
-              export "AR_${TARGET}=${BIN}/llvm-ar"
               echo "Using Android NDK: ${NDK} (${{ matrix.linker_env }})"
               cargo build --release --target "${TARGET}" -p subtool -p subffi
               ;;
