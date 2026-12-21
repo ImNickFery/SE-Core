@@ -29,8 +29,8 @@ impl SubtitleFormat for SrtFormat {
         let mut comma_arrows = 0u32;
         for line in text.lines().take(200) {
             if let Some((l, r, _)) = split_srt_arrow(line.trim())
-                && Timestamp::parse_permissive_srt(l).is_ok()
-                && Timestamp::parse_permissive_srt(r).is_ok()
+                && Timestamp::parse_permissive_srt(&l).is_ok()
+                && Timestamp::parse_permissive_srt(&r).is_ok()
             {
                 arrows += 1;
                 if l.contains([',', '،']) || r.contains([',', '،']) {
@@ -217,7 +217,7 @@ impl SubtitleFormat for SrtFormat {
 }
 
 /// Matches Subtitle Edit's tolerant SRT arrow detection (`-->`, `->`, `—>`, `–`, `- >`, `-- >`, `-->>`, `--->`, `==>`, `--`).
-fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
+fn split_srt_arrow(line: &str) -> Option<(String, String, Option<String>)> {
     let cleaned = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{200B}' || c == '\u{FEFF}');
     // Match explicit arrow tokens first so `" -- "` never shadows `"-- >"`.
     const ARROWS: &[&str] = &[
@@ -243,13 +243,15 @@ fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
         return None;
     }
 
+    let right_norm = normalize_internal_ts_spaces(right_full);
+    let right_ref = right_norm.as_str();
+
     // Separate end timestamp from trailing coordinates (`X1:100...` or glued `00:00:02,000X1:100` or `{X1:...}`).
-    let (end_part, rest) = if let Some(x_pos) = right_full
+    let (end_part, rest) = if let Some(x_pos) = right_ref
         .find(['X', 'x', '{'])
         .filter(|&p| p > 0)
     {
-        // Only split on X/x when followed by digit + ':' (coordinate).
-        let candidate = &right_full[x_pos..];
+        let candidate = &right_ref[x_pos..];
         let is_coord = candidate.starts_with('{')
             || candidate.starts_with("X1:")
             || candidate.starts_with("x1:")
@@ -258,12 +260,12 @@ fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
             || candidate.starts_with("Y1:")
             || candidate.starts_with("y1:");
         if is_coord {
-            (right_full[..x_pos].trim(), Some(candidate.trim()))
+            (right_ref[..x_pos].trim(), Some(candidate.trim()))
         } else {
-            split_ws_first(right_full)
+            split_ws_first(right_ref)
         }
     } else {
-        split_ws_first(right_full)
+        split_ws_first(right_ref)
     };
 
     // Reject lines like `00:00:01,000 --> 00:00:02,000Hello` or `\tHello` (other formats per SubRipTest).
@@ -280,7 +282,33 @@ fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
         }
     }
 
-    Some((left, end_part, rest.filter(|s| !s.is_empty())))
+    Some((
+        left.to_string(),
+        end_part.to_string(),
+        rest.filter(|s| !s.is_empty()).map(str::to_string),
+    ))
+}
+
+fn normalize_internal_ts_spaces(s: &str) -> String {
+    // Only collapse spaces directly adjacent to timestamp separators (`:`, `,`, `.`, `;`, `،`),
+    // so `00:00 :02, 000` -> `00:00:02,000`, while `00:00:02,000\tHello` keeps `\tHello` rejected!
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let is_ts_sep = |c: char| matches!(c, ':' | ',' | '.' | ';' | '،');
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == ' ' {
+            let prev_sep = i > 0 && is_ts_sep(chars[i - 1]);
+            let next_sep = i + 1 < chars.len() && is_ts_sep(chars[i + 1]);
+            if prev_sep || next_sep {
+                i += 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 fn split_ws_first(s: &str) -> (&str, Option<&str>) {
@@ -299,11 +327,13 @@ fn is_candidate_timing_line(line: &str) -> bool {
             let seps = trimmed.bytes().filter(|&b| b == b':' || b == b'.').count();
             seps >= 2 || trimmed.contains(',') || trimmed.contains('،') || trimmed.contains(';')
         };
-        if !looks_like_time(l) || !looks_like_time(r) {
+        if !looks_like_time(&l) || !looks_like_time(&r) {
             return false;
         }
         // Reject lines with literal `xx` or garbage inside known SRT arrow so `BrokenTimeCodeDropsItsParagraph` works!
-        return t.contains("-->") || (Timestamp::parse_permissive_srt(l).is_ok() && Timestamp::parse_permissive_srt(r).is_ok());
+        return t.contains("-->")
+            || (Timestamp::parse_permissive_srt(&l).is_ok()
+                && Timestamp::parse_permissive_srt(&r).is_ok());
     }
     false
 }
@@ -319,18 +349,16 @@ fn is_strict_cue_header(lines: &[&str], idx: usize) -> bool {
         while probe < lines.len() && lines[probe].trim().is_empty() {
             probe += 1;
         }
-        if probe < lines.len()
-            && let Some((l, r, _)) = split_srt_arrow(lines[probe])
-        {
-            return is_candidate_timing_line(lines[probe])
-                && Timestamp::parse_permissive_srt(l).is_ok()
-                && Timestamp::parse_permissive_srt(r).is_ok();
+        if probe < lines.len() && is_candidate_timing_line(lines[probe]) {
+            // Treat `2\n00:00:xx,000 --> 00:00:04,000` as a new cue header so its broken timecode
+            // drops cue 2 with an error rather than swallowing it into cue 1's text.
+            return true;
         }
     }
     if let Some((l, r, _)) = split_srt_arrow(t) {
         return is_candidate_timing_line(t)
-            && Timestamp::parse_permissive_srt(l).is_ok()
-            && Timestamp::parse_permissive_srt(r).is_ok();
+            && Timestamp::parse_permissive_srt(&l).is_ok()
+            && Timestamp::parse_permissive_srt(&r).is_ok();
     }
     false
 }
@@ -362,7 +390,7 @@ fn parse_srt_timing_line(
         ));
     }
 
-    let start = match Timestamp::parse_permissive_srt(left) {
+    let start = match Timestamp::parse_permissive_srt(&left) {
         Ok(t) => t,
         Err(e) => {
             warnings.push(ParseWarning::new(
@@ -375,7 +403,7 @@ fn parse_srt_timing_line(
         }
     };
 
-    let end = match Timestamp::parse_permissive_srt(end_str) {
+    let end = match Timestamp::parse_permissive_srt(&end_str) {
         Ok(t) => t,
         Err(e) => {
             warnings.push(ParseWarning::new(
@@ -388,7 +416,7 @@ fn parse_srt_timing_line(
         }
     };
 
-    let settings = rest.filter(|s| !s.is_empty()).map(str::to_string);
+    let settings = rest.filter(|s| !s.is_empty());
     Some((start, end, settings))
 }
 
