@@ -96,6 +96,31 @@ impl FixRule {
         }
     }
 
+    /// Canonical execution priority so rules are naturally idempotent in a single pass
+    /// (e.g. `RemoveHearingImpaired` runs before `FixDialogueHyphens`, `RemoveEmptyLinesAndCues`,
+    /// and `FixLongLines` regardless of insertion order).
+    const fn priority(self) -> u8 {
+        match self {
+            Self::FixPersianText => 1,
+            Self::FixOcrCommonErrors => 2,
+            Self::RemoveHearingImpaired => 3,
+            Self::TrimLines => 4,
+            Self::FixDuplicateSpaces => 5,
+            Self::FixUnbalancedTags => 6,
+            Self::FixEllipses => 7,
+            Self::FixDoubleApostrophes => 8,
+            Self::FixSpacesAroundPunctuation => 9,
+            Self::FixDialogueHyphens => 10,
+            Self::MergeSameTimeCodes => 11,
+            Self::RemoveEmptyLinesAndCues => 12,
+            Self::FixShortDisplayTimes => 13,
+            Self::FixLongDisplayTimes => 14,
+            Self::FixOverlappingTimecodes => 15,
+            Self::FixLongLines => 16,
+            Self::FixRtlBiDi => 17,
+        }
+    }
+
     /// Default safe rule set suitable for general-purpose subtitle cleanup.
     pub fn default_rules() -> Vec<Self> {
         vec![
@@ -188,7 +213,10 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
     };
     let mut report = FixReport::default();
 
-    for &rule in &opts.rules {
+    let mut ordered_rules = opts.rules.clone();
+    ordered_rules.sort_by_key(|r| r.priority());
+
+    for rule in ordered_rules {
         match rule {
             FixRule::TrimLines => fix_text_rule(&mut working, rule, &mut report, |t| {
                 t.split('\n')
