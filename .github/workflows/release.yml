@@ -1,4 +1,4 @@
-name: Release (Linux, Windows, macOS)
+name: Release (12 Targets — Linux, Windows, macOS, WASM)
 
 on:
   push:
@@ -20,56 +20,141 @@ env:
 
 jobs:
   build:
-    name: Build (${{ matrix.target_name }})
+    name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Linux (glibc + static musl + ARM64 + ARMv7 + RISC-V 64)
           - os: ubuntu-26.04
-            target_name: linux-x86_64
-            archive: tar.gz
+            target: x86_64-unknown-linux-gnu
+            kind: unix
+            apt: ""
+            linker_env: ""
+          - os: ubuntu-26.04
+            target: x86_64-unknown-linux-musl
+            kind: musl
+            apt: "musl-tools"
+            linker_env: ""
+          - os: ubuntu-26.04
+            target: aarch64-unknown-linux-gnu
+            kind: unix
+            apt: "gcc-aarch64-linux-gnu libc6-dev-arm64-cross"
+            linker_env: "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
+          - os: ubuntu-26.04
+            target: armv7-unknown-linux-gnueabihf
+            kind: unix
+            apt: "gcc-arm-linux-gnueabihf libc6-dev-armhf-cross"
+            linker_env: "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc"
+          - os: ubuntu-26.04
+            target: riscv64gc-unknown-linux-gnu
+            kind: unix
+            apt: "gcc-riscv64-linux-gnu libc6-dev-riscv64-cross"
+            linker_env: "CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=riscv64-linux-gnu-gcc"
+
+          # Windows (x64 + ARM64 + x86 32-bit)
           - os: windows-latest
-            target_name: windows-x86_64
-            archive: zip
+            target: x86_64-pc-windows-msvc
+            kind: windows
+            apt: ""
+            linker_env: ""
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            kind: windows
+            apt: ""
+            linker_env: ""
+          - os: windows-latest
+            target: i686-pc-windows-msvc
+            kind: windows
+            apt: ""
+            linker_env: ""
+
+          # macOS (Apple Silicon + Intel)
           - os: macos-latest
-            target_name: macos-arm64
-            archive: tar.gz
+            target: aarch64-apple-darwin
+            kind: unix
+            apt: ""
+            linker_env: ""
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            kind: unix
+            apt: ""
+            linker_env: ""
+
+          # WebAssembly (WASI CLI + browser/runtime core library)
+          - os: ubuntu-26.04
+            target: wasm32-wasip1
+            kind: wasi
+            apt: ""
+            linker_env: ""
+          - os: ubuntu-26.04
+            target: wasm32-unknown-unknown
+            kind: wasm_lib
+            apt: ""
+            linker_env: ""
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust ${{ env.RUST_VERSION }}
+      - name: Install Linux cross-compiler (if needed)
+        if: matrix.apt != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
+
+      - name: Install Rust ${{ env.RUST_VERSION }} + target ${{ matrix.target }}
         shell: bash
         run: |
           rustup toolchain install "${RUST_VERSION}" --profile minimal
           rustup default "${RUST_VERSION}"
+          rustup target add "${{ matrix.target }}"
           rustc --version
           cargo --version
 
-      - name: Build release binaries (subtool + subffi)
-        shell: bash
-        run: cargo build --release -p subtool -p subffi
-
-      - name: Package release archive (Unix)
-        if: runner.os != 'Windows'
+      - name: Build release artifacts
         shell: bash
         run: |
           set -euo pipefail
-          NAME="subs-editor-core-${{ matrix.target_name }}"
+          if [ -n "${{ matrix.linker_env }}" ]; then
+            export ${{ matrix.linker_env }}
+          fi
+          TARGET="${{ matrix.target }}"
+          case "${{ matrix.kind }}" in
+            unix|windows)
+              cargo build --release --target "${TARGET}" -p subtool -p subffi
+              ;;
+            musl)
+              # Static subtool binary + static libsubffi.a (musl default crt-static does not support cdylib).
+              cargo build --release --target "${TARGET}" -p subtool
+              cargo rustc --release --target "${TARGET}" -p subffi --lib --crate-type staticlib
+              ;;
+            wasi)
+              cargo build --release --target "${TARGET}" -p subtool
+              ;;
+            wasm_lib)
+              cargo rustc --release --target "${TARGET}" -p subffi --lib --crate-type cdylib
+              ;;
+          esac
+
+      - name: Package release archive (Unix / WASM)
+        if: matrix.kind != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          OUT="target/${TARGET}/release"
+          NAME="subs-editor-core-${TARGET}"
           STAGE="dist/${NAME}"
           mkdir -p "${STAGE}/include" "${STAGE}/bindings/typescript" "${STAGE}/docs"
 
-          cp target/release/subtool "${STAGE}/"
-          cp target/release/libsubffi.a "${STAGE}/"
-          if [ -f target/release/libsubffi.so ]; then
-            cp target/release/libsubffi.so "${STAGE}/"
-          fi
-          if [ -f target/release/libsubffi.dylib ]; then
-            cp target/release/libsubffi.dylib "${STAGE}/"
-          fi
+          for f in subtool subtool.wasm libsubffi.so libsubffi.dylib libsubffi.a subffi.wasm; do
+            if [ -f "${OUT}/${f}" ]; then
+              cp "${OUT}/${f}" "${STAGE}/"
+            fi
+          done
           cp crates/subffi/include/subcore.h "${STAGE}/include/"
           cp bindings/typescript/subcore-client.ts "${STAGE}/bindings/typescript/"
           cp docs/UI_INTEGRATION.md "${STAGE}/docs/"
@@ -79,18 +164,19 @@ jobs:
           ls -lh "dist/${NAME}.tar.gz"
 
       - name: Package release archive (Windows)
-        if: runner.os == 'Windows'
+        if: matrix.kind == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $Name = "subs-editor-core-${{ matrix.target_name }}"
+          $Target = "${{ matrix.target }}"
+          $Out = "target/$Target/release"
+          $Name = "subs-editor-core-$Target"
           $Stage = "dist/$Name"
           New-Item -ItemType Directory -Force -Path "$Stage/include", "$Stage/bindings/typescript", "$Stage/docs" | Out-Null
 
-          Copy-Item target/release/subtool.exe "$Stage/"
-          Copy-Item target/release/subffi.dll "$Stage/"
-          if (Test-Path target/release/subffi.dll.lib) { Copy-Item target/release/subffi.dll.lib "$Stage/" }
-          if (Test-Path target/release/subffi.lib) { Copy-Item target/release/subffi.lib "$Stage/" }
+          foreach ($f in @("subtool.exe", "subffi.dll", "subffi.dll.lib", "subffi.lib")) {
+            if (Test-Path "$Out/$f") { Copy-Item "$Out/$f" "$Stage/" }
+          }
           Copy-Item crates/subffi/include/subcore.h "$Stage/include/"
           Copy-Item bindings/typescript/subcore-client.ts "$Stage/bindings/typescript/"
           Copy-Item docs/UI_INTEGRATION.md "$Stage/docs/"
@@ -102,7 +188,7 @@ jobs:
       - name: Upload build archive
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target_name }}
+          name: release-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.zip
@@ -143,25 +229,22 @@ jobs:
         run: |
           set -euo pipefail
           NOTES=$(cat <<'EOF'
-          ## `subs-editor-core` Prebuilt Binaries
+          ## `subs-editor-core` Prebuilt Binaries (12 Targets)
 
           Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust 1.100.1).
 
+          ### Supported Targets
+          - **Linux:** `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`, `riscv64gc-unknown-linux-gnu`
+          - **Windows:** `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `i686-pc-windows-msvc`
+          - **macOS:** `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel)
+          - **WebAssembly:** `wasm32-wasip1` (`subtool.wasm`), `wasm32-unknown-unknown` (`subffi.wasm`)
+
           ### Included in each archive
-          - `subtool` / `subtool.exe` — CLI & JSON-RPC 2.0 server (`subtool serve`)
-          - `libsubffi.so` / `libsubffi.dylib` / `subffi.dll` + static library — C ABI bridge
+          - `subtool` / `subtool.exe` / `subtool.wasm` — CLI & JSON-RPC 2.0 server (`subtool serve`)
+          - `libsubffi.so` / `libsubffi.dylib` / `subffi.dll` / `subffi.wasm` / static library — C ABI / FFI bridge
           - `include/subcore.h` — C/C++/C#/Qt/Python/Flutter header
           - `bindings/typescript/subcore-client.ts` — typed JSON-RPC 2.0 client
           - `docs/UI_INTEGRATION.md`, `README.md`, `README.fa.md`
-
-          ### Highlights
-          - Exact `i64` microsecond timing & rational SMPTE Drop-Frame math
-          - **28 subtitle codecs** (incl. binary EBU STL, PAC, Cavena 890, SCC, D-Cinema, BDN XML, DVD Studio Pro, WebVTT HLS)
-          - **CEA-708 DTVCC** decoder & native zero-FFmpeg **MKV / MP4 / MPEG-TS / M2TS / Chapters** demuxers
-          - **21 encodings** incl. Persian `Windows-1256` & 5 bi-directional East Asian CJK encodings
-          - **42 canonical `FixCommonErrors` rules** with dry-run audit log
-          - **Bitmap stack (`subbitmap`):** Blu-ray PGS, DVD VobSub, DVB Subtitles (ETS 300 743), BDN XML + PNG export
-          - **68 tests passing** with zero Clippy warnings (`-D warnings`)
 
           Verify downloads using `SHA256SUMS.txt`.
           EOF
