@@ -1,85 +1,243 @@
-# `subcore` — Next-Generation Subtitle Engine in Rust 1.100.1
+<div align="center">
 
-یک هسته‌ی فوق‌سریع، مدرن و بدون وابستگی خارجی (Zero-Dependency) به زبان **Rust 1.100.1 (Edition 2024)** که با الهام از تجربیات چندین‌ساله‌ی [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) طراحی و از پایه‌ریزی **بهتر** مهندسی شده است.
+# `subs-editor-core`
 
-## چرا از `libse` بهتر است؟
+**A high-precision, zero-dependency subtitle processing engine written in pure Rust (Edition 2024).**
 
-| ویژگی | Subtitle Edit (`libse`) | `subcore` (Rust) |
+Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) — redesigned from the ground up for exact integer timing, memory safety, native RTL/Persian & CJK support, and zero external dependencies.
+
+[English](README.md) · [فارسی](README.fa.md)
+
+![Rust](https://img.shields.io/badge/Rust-1.100.1-orange?logo=rust)
+![Edition](https://img.shields.io/badge/Edition-2024-blue)
+![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
+![Unsafe](https://img.shields.io/badge/unsafe-forbidden-success)
+![Tests](https://img.shields.io/badge/Tests-65%20passing-brightgreen)
+![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
+
+</div>
+
+---
+
+## Why `subs-editor-core`?
+
+| Capability | Subtitle Edit (`libse`) | `subs-editor-core` |
 |---|---|---|
-| دقت زمان‌بندی | `double` میلی‌ثانیه (احتمال خطای ممیز شناور در تبدیل FPS) | عدد صحیح `i64` میکروثانیه (**دقت ۱۰۰۰× بیشتر و صفر drift**) |
-| نرخ فریم (FPS) | عددی/اعشاری | کسری دقیق (`num / den`) + پشتیبانی کامل **SMPTE Drop-Frame** (`29.97 DF`, `59.94 DF`) |
-| مدیریت تگ‌ها و استایل | Regex روی رشته‌های HTML/ASS | **AST ساخت‌یافته (`RichText` / `Span` / `TextStyle`)** با تبدیل دقیق و ایمن |
-| فارسی / RTL / BiDi | اضافه‌شده به‌عنوان افزونه روی رشته‌ها | پشتیبانی بومی: تشخیص خودکار **Windows-1256**، تبدیل `ي`/`ك` به `ی`/`ک`، اصلاح نیم‌فاصله (`ZWNJ`)، علائم نگارشی فارسی و حالت‌های `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
-| تشخیص فرمت | زنجیرهٔ شرطی | رجیستری امتیازدهی‌شده (Confidence 0–100) + `ParseWarning` با شماره خط |
-| کانتینر ویدیو | MKV/MP4/TS | **استخراج بومی بدون FFmpeg از `MKV (EBML)`، `MP4 (tx3g)` و `MPEG-TS / M2TS` + پارسر `Chapters`** (`subcore::containers`) |
-| انکودینگ | کدپیج‌های متعدد | UTF-8/BOM, UTF-16 LE/BE (با و بدون BOM), UTF-32, **Win-1250..1256 (فارسی)**, **KOI8-R**, **ISO-8859-1/2** + **CJK شرق آسیا (`Shift_JIS`, `EUC-JP`, `GBK`, `Big5`, `EUC-KR`)** |
-| CEA-608 / CEA-708 | Pop-On / Roll-Up / Paint-On + DTVCC | **CEA-608 SCC (هر ۳ حالت)** + **دکودر CEA-708 DTVCC** (`subcore::cea708`) |
-| فرمت‌های پخش و وب | 429 فرمت (بسیاری legacy) | **28 کدک کامل** (شامل باینری **EBU STL**, **PAC**, **Cavena 890**, **D-Cinema SMPTE/Interop**, **BDN XML**, **Apple DVD Studio Pro**, **CEA-608 SCC**, **EBU-TT-D / IMSC 1.1**, **Whisper/AWS JSON**, **Wistia JSON**, **F4 Text**, **YouTube Markdown**) |
-| Fix Common Errors | 42 فایل قانون | **42 قانون** با **اولویت‌بندی کانونیکال، Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent (شامل `FixMisreadQuotes`، `FixContinuationStyle`، `FixCasing`، `FixAloneLowercaseI`، `FixUnneededSpaces` و `FixHyphensAddDash`) |
-| همگام‌سازی (Sync) | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)** و **Shot-Change Snapping** |
-| تاریخچه تغییرات | وابسته به UI | `HistoryStack` (Undo/Redo) داخلی در هسته |
-| ایمنی و وابستگی | .NET Runtime + ده‌ها پکیج | `#![forbid(unsafe_code)]` و **صفر وابستگی خارجی** (آماده برای CLI، GUI، WASM، Python/C FFI) |
+| **Timing precision** | `double` milliseconds (floating-point drift on repeated FPS conversions) | Exact signed `i64` **microseconds** (1,000× finer, **zero drift**) |
+| **Frame rates** | Floating-point / nominal | Exact rational `num / den` + **SMPTE Drop-Frame** (`29.97 DF`, `59.94 DF`) |
+| **Rich text & tags** | Regex transforms over raw HTML/ASS strings | Structured **`RichText` / `Span` / `TextStyle` AST** with strict tag validation |
+| **RTL / Persian / BiDi** | Retrofitted string helpers | Native **Windows-1256**, `ي/ك → ی/ک`, ZWNJ, Persian punctuation & digits, `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
+| **East Asian (CJK)** | External codepage / OS runtime | **5 built-in bi-directional CJK tables** (`Shift_JIS`, `EUC-JP`, `GBK`, `Big5`, `EUC-KR`), `O(log N)` |
+| **Format detection** | Sequential conditional checks | **Confidence-scored registry (0–100)** + structured `ParseWarning` diagnostics |
+| **Container demuxing** | MKV / MP4 / TS (.NET libraries) | **Pure-Rust, zero-FFmpeg** demuxers for **MKV/WebM (EBML)**, **MP4/MOV (`tx3g`)**, **MPEG-TS (188) / M2TS (192)** + **Chapters** |
+| **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (Pop-On, Roll-Up, Paint-On) + **CEA-708 DTVCC** decoder |
+| **Bitmap Subtitles** | PGS / VobSub / DVBSub | Separate `subbitmap` crate: **PGS `.sup`** (load+save), **VobSub `.idx`/`.sub`** (load+save), **DVBSub ETS 300 743** (2/4/8-bpp), **BDN XML + PNG export** |
+| **Fix Common Errors** | 42 fixer classes | **42 canonical-priority, idempotent rules** with **dry-run diff preview** & `FixChange` audit log |
+| **Sync & Drift** | Shift & 2-point adjust | Shift, rational FPS conversion, **multi-point least-squares drift regression**, shot-change snapping & gap bridging |
+| **Undo / Redo** | UI-coupled | Built-in core **`HistoryStack`** |
+| **Runtime & Safety** | .NET Runtime + many packages | **`#![forbid(unsafe_code)]`**, **0 external crates** — ready for CLI, GUI, WASM, or C/Python FFI |
 
-## ساختار Workspace
+---
 
-- `crates/subcore` — کتابخانه‌ی هسته متنی و کانتینر (کاملاً مستقل و بدون وابستگی)
-- `crates/subbitmap` — کدک‌های باینری زیرنویس تصویری (**Blu-ray PGS `.sup`** Load+Save، **DVD VobSub `.idx`/`.sub`** Load+Save، **DVB Subtitles ETS 300 743** 2/4/8-bpp، **BDN XML + PNG export**، BT.709 YCbCr، trim، binarization برای OCR و خروجی PNG بدون وابستگی)
-- `crates/subtool` — ابزار خط فرمان (الهام‌گرفته از `seconv`)
+## Workspace Architecture
 
-## فرمت‌های پشتیبانی‌شده (۲۸ کدک کامل Load + Save)
-
-1. **SubRip** (`.srt`) — پارسر مقاوم در برابر فایل‌های ناقص و به‌هم‌ریخته
-2. **WebVTT** (`.vtt`) — پشتیبانی از `NOTE`، `STYLE`، `REGION`، تنظیمات cue، تگ `<v Speaker>`، `X-TIMESTAMP-MAP` (HLS/Apple TV) و ادغام اختیاری زمان‌های یکسان
-3. **ASS** (`.ass`) — پشتیبانی از ترتیب دلخواه ستون‌های `Format:` و خطوط `Dialogue:`/`Comment:`
-4. **SSA** (`.ssa`)
-5. **SAMI** (`.smi`, `.sami`) — `<SYNC Start=ms>`، کلاس‌ها و پاک‌سازی `&nbsp;`
-6. **YouTube SBV** (`.sbv`)
-7. **YouTube SRV3 / YTT** (`.srv3`, `.ytt`) — `<timedtext format="3">` با استایل‌های `<pen>` و `<s>`
-8. **Scenarist Closed Caption / CEA-608** (`.scc`) — هر ۳ حالت Pop-On، Roll-Up و Paint-On با parity فرد
-9. **EBU STL (Tech 3264)** (`.stl`) — باینری استاندارد پخش اروپا: هدر ۱۰۲۴ بایتی `GSI` و بلوک‌های ۱۲۸ بایتی `TTI`
-10. **EBU-TT-D / IMSC 1.1** (`.ebuttd`) — با پشتیبانی خودکار RTL
-11. **Screen Electronics PAC** (`.pac`) — کدک باینری پخش (Load + Save)
-12. **Cavena 890** (`.890`) — کدک باینری پخش با هدر ۱۲۸ بایتی و رکوردهای ۱۲۸ بایتی (Load + Save)
-13. **D-Cinema SMPTE / Interop** (`.dcxml`) — XML سینمای دیجیتال
-14. **Blu-ray BDN XML** (`.bdn`) — توصیف‌گر گرافیک PNG برای Blu-ray
-15. **Apple DVD Studio Pro** (`.dsp.stl`) — فرمت متنی بدون تداخل با باینری EBU STL
-16. **F4 Text** (`.f4`) — مارکرهای زمانی درون‌خطی `#HH:MM:SS-d#`
-17. **YouTube Transcript Markdown** (`.md`) — فرمت‌های `**m:ss**` و `- [mm:ss]`
-18. **Wistia JSON** (`.wistia.json`)
-19. **MicroDVD** (`.sub`) — مبتنی بر فریم با تشخیص خودکار هدر `{1}{1}FPS`
-20. **TTML / DFXP** (`.ttml`, `.dfxp`, `.xml`) — با پشتیبانی از `tickRate` و offset time
-21. **SubViewer 2.0** (`.sub`)
-22. **MPL2** (`.txt`)
-23. **TMPlayer** (`.txt`)
-24. **LRC Lyrics** (`.lrc`)
-25. **CSV Subtitle Table** (`.csv`) — مطابق RFC 4180
-26. **Whisper / AWS Transcribe JSON** (`.whisper`)
-27. **SubCore JSON** (`.subjson`, `.json`) — فرمت داخلی lossless با حفظ میکروثانیه و metadata
-28. **Plain Text** (`.txt`)
-
-## ماژول‌های تکمیلی (بخش A)
-- **دکودر `CEA-708 DTVCC`** (`subcore::cea708`): استخراج `service_block` و رمزگشایی پنجره‌ها، `SPA` (ایتالیک/زیرخط)، `CR` و کاراکترهای `G0`/`G1`
-- **دماکسر `MPEG-TS (188) / M2TS (192)`** (`subcore::containers::ts`): کشف ترک‌های زیرنویس از `PAT → PMT` و استخراج بسته‌های `PES` همراه با `PTS` ۳۳ بیتی
-- **پارسر و فرمت‌کننده `Chapters`** (`subcore::containers::chapters`): پشتیبانی از `OGM`، `Matroska XML` و `YouTube` + تبدیل به `Subtitle`
-
-## استفاده از `subtool`
-
-```powershell
-cargo run -p subtool -- formats
-cargo run -p subtool -- info movie.srt
-cargo run -p subtool -- convert movie.sub movie.srt --fps 23.976
-cargo run -p subtool -- fix movie.fa.srt fixed.fa.srt --rules all --bidi rle
-cargo run -p subtool -- qc fixed.fa.srt --profile netflix-fa
-cargo run -p subtool -- sync movie.srt synced.srt --point 00:01:00,000=00:01:02,500 --point 01:00:00,000=01:00:05,200
-cargo run -p subtool -- merge-bilingual en.srt fa.srt dual.srt --color #FFFF00
-cargo run -p subtool -- replace movie.srt out.srt "old" "new" --whole-word
+```mermaid
+flowchart LR
+    CLI["crates/subtool<br/>(CLI binary)"] --> Core["crates/subcore<br/>(text, broadcast, containers, QC, sync, fix)"]
+    BMP["crates/subbitmap<br/>(PGS, VobSub, DVBSub, BDN PNG)"] --> Core
 ```
 
-## بررسی و تست
+| Crate | Purpose |
+|---|---|
+| [`crates/subcore`](crates/subcore) | Core engine: timing, AST, 21 encodings (incl. 5 CJK), 28 subtitle codecs, CEA-708, MKV/MP4/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, sync, search, ops, undo/redo. |
+| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs: Blu-ray PGS (`.sup`), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
+| [`crates/subtool`](crates/subtool) | Headless command-line tool inspired by `seconv`. |
 
-```powershell
-cargo clippy --workspace --all-targets
-cargo test --workspace
+---
+
+## Supported Subtitle Formats (28 Codecs)
+
+All codecs implement the unified `SubtitleFormat` trait in `subcore::formats` with load, save, and confidence-based auto-detection.
+
+| Category | Format | ID | Extensions | Mode |
+|---|---|---|---|---|
+| **Modern & Web** | SubRip | `srt` | `.srt` | time-based |
+| | WebVTT (incl. `NOTE`, `STYLE`, `REGION`, `<v>`, HLS `X-TIMESTAMP-MAP`, opt-in cue merging) | `vtt` | `.vtt`, `.webvtt` | time-based |
+| | Advanced SubStation Alpha | `ass` | `.ass` | time-based |
+| | SubStation Alpha | `ssa` | `.ssa` | time-based |
+| | YouTube SBV | `sbv` | `.sbv` | time-based |
+| | YouTube SRV3 / YTT | `srv3` | `.srv3`, `.ytt` | time-based |
+| | YouTube Transcript Markdown | `youtube-markdown` | `.md` | time-based |
+| | Wistia JSON | `wistia-json` | `.wistia.json` | time-based |
+| | Whisper / AWS Transcribe JSON | `whisper` | `.whisper` | time-based |
+| | TTML / DFXP | `ttml` | `.ttml`, `.dfxp`, `.xml` | time-based |
+| | EBU-TT-D / IMSC 1.1 (auto RTL) | `ebu-tt-d` | `.ebuttd` | time-based |
+| **Broadcast & Cinema** | EBU STL (Tech 3264, `GSI` + `TTI` + extension chaining) | `ebu-stl` | `.stl` | binary |
+| | Scenarist Closed Caption (CEA-608: Pop-On, Roll-Up, Paint-On) | `scc` | `.scc` | time-based |
+| | Screen Electronics PAC | `pac` | `.pac` | binary |
+| | Cavena 890 (128-byte header + records) | `cavena890` | `.890` | binary |
+| | D-Cinema SMPTE / Interop XML | `dcinema` | `.dcxml` | time-based |
+| | Blu-ray BDN XML | `bdn-xml` | `.bdn` | frame-based |
+| | Apple DVD Studio Pro (text `.stl`, no collision with EBU STL) | `dvd-studio-pro` | `.dsp.stl` | frame-based |
+| **Legacy & Utility** | SAMI | `sami` | `.smi`, `.sami` | time-based |
+| | MicroDVD | `microdvd` | `.sub` | frame-based |
+| | SubViewer 2.0 | `subviewer` | `.sub` | time-based |
+| | MPL2 | `mpl2` | `.txt` | time-based |
+| | TMPlayer | `tmplayer` | `.txt` | time-based |
+| | LRC Lyrics (with `[offset:]`) | `lrc` | `.lrc` | time-based |
+| | F4 / f4transkript (`#HH:MM:SS-d#`) | `f4` | `.f4` | time-based |
+| | CSV Subtitle Table (RFC 4180) | `csv` | `.csv` | time-based |
+| | SubCore JSON (lossless µs + metadata) | `json` | `.subjson`, `.json` | time-based |
+| | Plain Text | `plaintext` | `.txt` | time-based |
+
+**Additional decoders & parsers**
+- **CEA-708 DTVCC** (`subcore::cea708`): service-block extraction, windows (`DF0..7`, `CW`, `DSW`, `HDW`, `TGW`, `DLW`, `CLW`, `RST`), `SPA` italic/underline, `CR`, `G0`/`G1` (`0x7F` → `♪`).
+- **Containers (zero FFmpeg)** (`subcore::containers`):
+  - **Matroska / WebM** (`S_TEXT/UTF8`, `S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/WEBVTT` + `CodecPrivate`)
+  - **MP4 / M4V / MOV** (`tx3g` timed text)
+  - **MPEG-2 TS (188) & BDAV M2TS (192)** (`PAT → PMT` track discovery, PES reassembly with `PES_packet_length` clamping, 33-bit 90 kHz PTS)
+  - **Chapters** (`OGM`, `Matroska XML`, `YouTube` timestamps + conversion to `Subtitle`)
+- **Bitmap codecs** (`subbitmap`):
+  - **Blu-ray PGS (`.sup`)**: full load & save (`PCS`, `WDS`, `PDS`, multi-fragment `ODS`, `END`)
+  - **DVD VobSub (`.idx`/`.sub`)**: `.idx` load & save (`rrggbb` & `aarrggbb`), PS demuxer, SPU 2-bpp interlaced RLE load & save
+  - **DVB Subtitles (ETS 300 743)**: safe clamped `PES` parser (`parse_dvbsub_pes`) + `DDS`/`PCS`/`RCS`/`CDS`/`ODS` 2/4/8-bpp RLE decoder
+  - **BDN XML + PNG export**: `export_pgs_to_bdn` using an internal zero-dependency PNG encoder (stored DEFLATE + CRC32 + Adler-32)
+
+---
+
+## Character Encodings (21 Encodings, Zero Dependencies)
+
+- **Unicode:** UTF-8, UTF-8 BOM, UTF-16 LE / BE (with **and without** BOM detection), UTF-32 LE / BE
+- **Single-byte Legacy:** Windows-1256 (Persian / Arabic, with `ی → 0xED` compatibility), Windows-1252, Windows-1250, Windows-1251, Windows-1253, Windows-1254, Windows-1255 (Hebrew), KOI8-R, ISO-8859-2, ISO-8859-1
+- **East Asian CJK (official bi-directional sorted tables, `O(log N)`):**
+  - `Shift_JIS` / CP932 (incl. half-width katakana)
+  - `EUC-JP`
+  - `GBK` / CP936 (superset of GB2312)
+  - `Big5` / CP950
+  - `EUC-KR` / CP949
+
+Auto-detection strictly validates multibyte sequences and guards against false positives between Japanese Kana / Korean Hangul / Chinese Hanzi / standalone Compatibility Jamo / half-width Katakana / legacy Persian Windows-1256.
+
+---
+
+## `FixCommonErrors` Engine (42 Rules)
+
+Every rule in `subcore::fix::FixRule` has a canonical execution priority so single-pass runs are naturally idempotent, and supports `dry_run: true` returning a structured `Vec<FixChange>` audit log.
+
+Highlights include:
+- **Quotes & Punctuation:** `FixMisreadQuotes` (ported from `libse` — 45 positive/negative cases), `AddMissingQuotes`, `FixDoubleApostrophes`, `FixEllipses`, `FixUnneededPeriods`, `FixMissingPeriodsAtEndOfLine`, `FixSpacesAroundPunctuation`, `FixUnneededSpaces`, `FixMissingOpenBracket`, `FixUnnecessaryLeadingDots`, `FixSpanishInvertedMarks`, `FixContinuationStyle`
+- **Dialogue & Lines:** `FixDialogsOnOneLine`, `FixDialogueHyphens`, `FixHyphensAddDash`, `FixHyphensRemoveDashSingleLine`, `FixDoubleDash`, `FixDoubleGreaterThan`, `Fix3PlusLines`, `FixLongLines` (tag-safe linguistic English/Persian `AutoBreakLine`), `FixShortLines`, `RemoveEmptyLinesAndCues`
+- **Casing & OCR:** `FixOcrCommonErrors`, `FixCasing` (smart ALL-CAPS → sentence case preserving acronyms & `I`), `FixAloneLowercaseI`, `FixUppercaseIInsideWords`, `FixStartWithUppercaseLetterAfterParagraph`, `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`, `FixStartWithUppercaseLetterAfterColon`, `RemoveSpaceBetweenNumbers`
+- **Tags, SDH & Music:** `FixUnbalancedTags`, `RemoveHearingImpaired`, `FixMusicNotation`
+- **RTL / Persian:** `FixPersianText`, `FixRtlBiDi`
+- **Timing:** `FixShortDisplayTimes`, `FixLongDisplayTimes`, `FixOverlappingTimecodes`, `FixShortGaps`, `MergeSameTimeCodes`
+- **Whitespace:** `TrimLines`, `FixDuplicateSpaces`
+
+---
+
+## Broadcast QC Profiles
+
+`subcore::qc` ships with ready-to-use profiles:
+- `netflix-en` — Netflix English timed-text rules
+- `netflix-fa` — Netflix Persian (RTL) rules
+- `bbc` — BBC Subtitle Guidelines
+- `ebu` — EBU Broadcast rules
+
+---
+
+## `subtool` CLI Usage
+
+```sh
+# List all 28 registered codecs
+subtool formats
+
+# Inspect detected format, confidence, encoding, script, and cue stats
+subtool info movie.srt
+
+# Convert between formats (text, XML, JSON, or binary EBU STL / PAC / Cavena 890 / SCC)
+subtool convert movie.sub movie.srt --fps 23.976
+subtool convert en.srt out.stl --fps 25
+subtool convert en.srt out.pac --fps 25
+subtool convert en.srt out.890 --fps 25
+
+# Clean up common errors (with dry-run preview)
+subtool fix raw.srt clean.srt --dry-run
+subtool fix raw.fa.srt clean.fa.srt --rules persian,rtl-bidi --bidi rle --persian-digits
+
+# Run broadcast QC
+subtool qc clean.srt --profile netflix-en
+subtool qc clean.fa.srt --profile netflix-fa
+
+# Sync: shift, rational FPS conversion, or multi-point least-squares drift regression
+subtool sync movie.srt synced.srt --shift-ms 1250
+subtool sync movie.srt synced.srt --fps-from 25 --fps-to 23.976
+subtool sync movie.srt synced.srt \
+  --point 00:01:00,000=00:01:02,500 \
+  --point 01:00:00,000=01:00:05,200
+
+# Merge primary + secondary subtitles into bilingual output
+subtool merge-bilingual en.srt fa.srt dual.srt --color "#FFFF00"
+
+# Unicode-safe, tag-ignoring search & replace
+subtool replace movie.srt out.srt "old" "new" --whole-word
+
+# Native container subtitle listing & extraction (no FFmpeg required)
+subtool tracks movie.mkv
+subtool extract movie.mkv out.srt --track 2
 ```
 
-> **نکته برای ویندوز:** اجرای `cargo test` و تولید باینری `.exe` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** در Visual Studio 2022 Installer (یا Build Tools for Visual Studio) دارد تا `link.exe` در دسترس باشد.
+---
+
+## Library Example (Rust)
+
+```rust
+use subcore::fix::{FixOptions, FixRule, apply_fixes};
+use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
+use subcore::qc::{QcProfile, check_qc};
+use subcore::rtl::BidiMode;
+
+fn main() -> subcore::Result<()> {
+    let reg = FormatRegistry::with_builtins();
+    let mut report = reg.parse_file("input.fa.srt".as_ref(), &ParseOptions::default())?;
+
+    let fix_opts = FixOptions {
+        rules: FixRule::all_rules(),
+        bidi_mode: BidiMode::Rle,
+        persian_digits: false,
+        dry_run: false,
+        ..Default::default()
+    };
+    let fixes = apply_fixes(&mut report.subtitle, &fix_opts);
+    println!("Applied {} fixes", fixes.total_changes());
+
+    let qc = check_qc(&report.subtitle, &QcProfile::netflix_fa());
+    println!("QC issues: {}", qc.issues.len());
+
+    reg.save_file(&report.subtitle, "output.vtt".as_ref(), Some("vtt"), &SaveOptions::default())?;
+    Ok(())
+}
+```
+
+---
+
+## Build, Lint & Test
+
+```sh
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-targets
+cargo test --workspace --doc
+cargo build --release --workspace
+```
+
+**Verified CI (Ubuntu 26.04 + Rust 1.100.1):**
+- Strict Clippy (`-D warnings`): **0 errors, 0 warnings**
+- Tests: **65 passing** (56 in `subcore` + 9 in `subbitmap`) + doc tests
+- End-to-end `subtool` release CLI smoke tests across text, XML, JSON, and binary formats
+
+> **Windows note:** Running `cargo test` or linking native `.exe` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.
+
+---
+
+## License
+
+Dual-licensed under either **MIT** or **Apache-2.0**, at your option (see `Cargo.toml`).
