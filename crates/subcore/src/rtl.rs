@@ -191,6 +191,24 @@ pub fn detect_script(text: &str) -> DetectedScript {
     }
 }
 
+/// Returns `true` if a line has meaningful RTL content (at least 1/3 of strong letters),
+/// so lines like `{not a block هذا صحيح.` still receive BiDi embedding while mostly-English
+/// lines with a single loanword remain LTR.
+fn line_has_significant_rtl(line: &str) -> bool {
+    let mut rtl = 0usize;
+    let mut ltr = 0usize;
+    for ch in line.chars() {
+        if is_arabic_script(ch) || matches!(ch, '\u{0590}'..='\u{05FF}') {
+            if ch.is_alphabetic() {
+                rtl += 1;
+            }
+        } else if ch.is_ascii_alphabetic() {
+            ltr += 1;
+        }
+    }
+    rtl > 0 && rtl * 2 >= ltr
+}
+
 /// Returns `true` if a single line contains RTL letters as its dominant strong script.
 pub fn line_is_rtl(line: &str) -> bool {
     let mut rtl = 0usize;
@@ -234,7 +252,7 @@ pub fn apply_bidi_mode(text: &str, mode: BidiMode) -> String {
                 return clean;
             }
             let (prefix, core, suffix) = split_outer_markup(&clean);
-            if core.trim().is_empty() || !line_is_rtl(core) {
+            if core.trim().is_empty() || !line_has_significant_rtl(core) {
                 return clean;
             }
             match mode {

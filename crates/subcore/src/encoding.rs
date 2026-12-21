@@ -127,17 +127,10 @@ pub fn decode_auto(bytes: &[u8]) -> Result<DecodedText> {
         });
     }
 
-    // 2. Valid UTF-8 fast path.
-    if let Ok(s) = std::str::from_utf8(bytes) {
-        return Ok(DecodedText {
-            text: normalize_eol(s),
-            encoding: Encoding::Utf8,
-            had_bom: false,
-        });
-    }
-
-    // 3. UTF-16 without BOM heuristic (null-byte alternation on ASCII-heavy subtitle files).
-    if bytes.len() >= 8 && bytes.len().is_multiple_of(2) {
+    // 2. UTF-16 without BOM heuristic MUST run before valid UTF-8 fast path!
+    // Otherwise ASCII-heavy UTF-16BE/LE files (which contain valid 0x00 NUL bytes)
+    // get misdetected as UTF-8 (Subtitle Edit: Utf16WithoutByteOrderMarkTest).
+    if bytes.len() >= 12 && bytes.len().is_multiple_of(2) {
         let sample = &bytes[..bytes.len().min(512)];
         let even_zeros = sample.iter().step_by(2).filter(|&&b| b == 0).count();
         let odd_zeros = sample.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
@@ -156,6 +149,15 @@ pub fn decode_auto(bytes: &[u8]) -> Result<DecodedText> {
                 had_bom: false,
             });
         }
+    }
+
+    // 3. Valid UTF-8 fast path.
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Ok(DecodedText {
+            text: normalize_eol(s),
+            encoding: Encoding::Utf8,
+            had_bom: false,
+        });
     }
 
     // 4. Statistical Windows-1256 (Persian/Arabic) vs Windows-1252 detector.

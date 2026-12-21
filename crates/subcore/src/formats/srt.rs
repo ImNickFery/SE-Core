@@ -219,17 +219,22 @@ impl SubtitleFormat for SrtFormat {
 /// Matches Subtitle Edit's tolerant SRT arrow detection (`-->`, `->`, `—>`, `–`, `- >`, `-- >`, `-->>`, `--->`, `==>`, `--`).
 fn split_srt_arrow(line: &str) -> Option<(&str, &str, Option<&str>)> {
     let cleaned = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{200B}' || c == '\u{FEFF}');
+    // Match explicit arrow tokens first so `" -- "` never shadows `"-- >"`.
     const ARROWS: &[&str] = &[
-        "--->", "-->>", "-->", "-- >", "- >", "—>", "==>", "->", "–", " -- ",
+        "--->", "-->>", "-->", "-- >", "- >", "—>", "==>", "->", "–",
     ];
     let mut best: Option<(usize, usize)> = None;
     for arrow in ARROWS {
-        if let Some(pos) = cleaned.find(arrow) {
-            // Pick earliest occurrence (longest arrow wins on tie since ordered longest-first).
-            if best.is_none_or(|(bp, _)| pos < bp) {
-                best = Some((pos, arrow.len()));
-            }
+        if let Some(pos) = cleaned.find(arrow)
+            && best.is_none_or(|(bp, _)| pos < bp)
+        {
+            best = Some((pos, arrow.len()));
         }
+    }
+    if best.is_none()
+        && let Some(pos) = cleaned.find(" -- ")
+    {
+        best = Some((pos, 4));
     }
     let (pos, alen) = best?;
     let left = cleaned[..pos].trim();
@@ -308,13 +313,19 @@ fn is_strict_cue_header(lines: &[&str], idx: usize) -> bool {
         return false;
     }
     let t = lines[idx].trim();
-    if t.parse::<usize>().is_ok()
-        && idx + 1 < lines.len()
-        && let Some((l, r, _)) = split_srt_arrow(lines[idx + 1])
-    {
-        return is_candidate_timing_line(lines[idx + 1])
-            && Timestamp::parse_permissive_srt(l).is_ok()
-            && Timestamp::parse_permissive_srt(r).is_ok();
+    if t.parse::<usize>().is_ok() {
+        // Allow extra blank lines between index and timing line (SubRipTest.ExtraBlankLines).
+        let mut probe = idx + 1;
+        while probe < lines.len() && lines[probe].trim().is_empty() {
+            probe += 1;
+        }
+        if probe < lines.len()
+            && let Some((l, r, _)) = split_srt_arrow(lines[probe])
+        {
+            return is_candidate_timing_line(lines[probe])
+                && Timestamp::parse_permissive_srt(l).is_ok()
+                && Timestamp::parse_permissive_srt(r).is_ok();
+        }
     }
     if let Some((l, r, _)) = split_srt_arrow(t) {
         return is_candidate_timing_line(t)
