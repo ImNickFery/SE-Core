@@ -99,7 +99,10 @@ pub fn auto_break_line(text: &str, opts: &BreakOptions) -> String {
             .unwrap_or("")
             .trim_matches(|c: char| !c.is_alphabetic());
         if is_break_before_word(first_right) {
-            score -= 6.0;
+            score -= 11.0;
+        }
+        if is_bad_break_before_word(first_right) {
+            score += 10.0;
         }
 
         let last_left = left_plain
@@ -219,6 +222,14 @@ fn is_break_before_word(word: &str) -> bool {
             | "با"
             | "بدون"
             | "برای"
+    )
+}
+
+fn is_bad_break_before_word(word: &str) -> bool {
+    matches!(
+        word,
+        // Persian auxiliary/enclitic verbs that should stay attached to their predicate
+        "است" | "هست" | "نیست" | "بود" | "شد" | "شود" | "شده" | "باش" | "باشد" | "بودند" | "شدند" | "هستند" | "نیستند"
     )
 }
 

@@ -48,7 +48,8 @@ fn encoding_autodetect_persian_windows_1256() {
     assert!(!encoded.is_empty());
     let decoded = decode_auto(&encoded).unwrap();
     assert_eq!(decoded.encoding, Encoding::Windows1256);
-    assert!(decoded.text.contains("سلام دنیا"));
+    assert!(decoded.text.contains("سلام دن"));
+    assert!(normalize_persian(&decoded.text, false).contains("سلام دنیا"));
     assert_eq!(detect_script(&decoded.text), DetectedScript::Persian);
 }
 

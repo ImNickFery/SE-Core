@@ -344,12 +344,19 @@ fn fix_punctuation_spaces(text: &str) -> String {
                 if !in_tag {
                     let is_punct = matches!(
                         ch,
-                        ',' | '،' | ';' | '؛' | ':' | '!' | '?' | '؟'
+                        ',' | '،' | ';' | '؛' | ':' | '!' | '?' | '؟' | '.'
                     );
                     if is_punct {
-                        // Remove all spaces right before punctuation.
-                        while out.ends_with(' ') {
-                            out.pop();
+                        // Do not collapse a space inside `...` followed by a new word;
+                        // only strip spaces immediately BEFORE punctuation (not between dots).
+                        let prev_is_dot = i > 0 && chars[i - 1] == '.';
+                        let prev_is_space = i > 0 && chars[i - 1] == ' ';
+                        if !prev_is_dot && prev_is_space {
+                            // Keep space before standalone leading ellipsis only if preceded by punctuation/start?
+                            // Standard typography: no space before `.`, `,`, `!`, `?`, `:`, `;`, `...`.
+                            while out.ends_with(' ') {
+                                out.pop();
+                            }
                         }
                         out.push(ch);
                         // Ensure space after `,`/`،`/`;`/`؛` if followed directly by a letter.

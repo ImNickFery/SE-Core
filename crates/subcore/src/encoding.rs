@@ -333,8 +333,8 @@ fn encode_table(text: &str, table: &[char; 128]) -> Vec<u8> {
         } else if let Some(idx) = table.iter().position(|&t| t == ch) {
             out.push((idx + 0x80) as u8);
         } else if ch == 'ی' {
-            // Map Persian Yeh to Windows-1256 Arabic Yeh fallback if missing
-            out.push(0xEC);
+            // Standard legacy Windows-1256 convention (matches Subtitle Edit): map Persian Yeh to 0xED (`ي`).
+            out.push(0xED);
         } else {
             out.push(b'?');
         }
