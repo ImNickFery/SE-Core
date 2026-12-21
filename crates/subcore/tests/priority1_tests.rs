@@ -31,6 +31,7 @@ fn fix_new_rules_individual_and_idempotent() {
             FixRule::FixMusicNotation,
             FixRule::FixUppercaseIInsideWords,
             FixRule::FixUnneededPeriods,
+            FixRule::FixSpacesAroundPunctuation,
             FixRule::RemoveSpaceBetweenNumbers,
             FixRule::FixDialogsOnOneLine,
             FixRule::FixUnnecessaryLeadingDots,
@@ -68,7 +69,6 @@ fn fix_double_dash_single_line_dash_spanish_and_3plus_lines() {
             FixRule::FixHyphensRemoveDashSingleLine,
             FixRule::FixDoubleDash,
             FixRule::Fix3PlusLines,
-            FixRule::FixSpanishInvertedMarks,
         ],
         max_line_length: 42,
         ..FixOptions::default()
@@ -77,7 +77,17 @@ fn fix_double_dash_single_line_dash_spanish_and_3plus_lines() {
     assert_eq!(sub.cues[0].text, "Solo non dialog");
     assert_eq!(sub.cues[1].text, "Wait — what?");
     assert_eq!(sub.cues[2].line_count(), 2);
-    assert_eq!(sub.cues[3].text, "¿Como estas?");
+
+    let mut es = Subtitle::new();
+    es.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(2000), "Como estas?");
+    apply_fixes(
+        &mut es,
+        &FixOptions {
+            rules: vec![FixRule::FixSpanishInvertedMarks],
+            ..FixOptions::default()
+        },
+    );
+    assert_eq!(es.cues[0].text, "¿Como estas?");
     assert_eq!(FixRule::all_rules().len(), 36);
 }
 
