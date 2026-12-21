@@ -61,7 +61,7 @@ fn fix_double_dash_single_line_dash_spanish_and_3plus_lines() {
     let mut sub = Subtitle::new();
     sub.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(2000), "- Solo non dialog");
     sub.push_cue(Timestamp::from_millis(2500), Timestamp::from_millis(4500), "Wait -- what?");
-    sub.push_cue(Timestamp::from_millis(5000), Timestamp::from_millis(7000), "Line one\nLine two\nLine three\nLine four");
+    sub.push_cue(Timestamp::from_millis(5000), Timestamp::from_millis(7000), "First longer line\nSecond longer line\nThird longer line\nFourth longer line");
     sub.push_cue(Timestamp::from_millis(7500), Timestamp::from_millis(9500), "Como estas?");
 
     let opts = FixOptions {
