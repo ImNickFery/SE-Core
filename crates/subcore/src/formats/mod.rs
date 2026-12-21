@@ -1,13 +1,19 @@
 //! Subtitle format trait, registry, confidence-based auto-detection, and codecs.
 
 pub mod ass;
+pub mod bdn_xml;
+pub mod cavena890;
 pub mod csv;
+pub mod dcinema;
+pub mod dvd_studio_pro;
 pub mod ebu_stl;
 pub mod ebu_tt_d;
+pub mod f4_text;
 pub mod json;
 pub mod lrc;
 pub mod microdvd;
 pub mod mpl2;
+pub mod pac;
 pub mod plaintext;
 pub mod sami;
 pub mod sbv;
@@ -19,6 +25,8 @@ pub mod tmplayer;
 pub mod ttml;
 pub mod vtt;
 pub mod whisper_json;
+pub mod wistia_json;
+pub mod youtube_markdown;
 
 use crate::encoding::{Encoding, decode_auto, decode_with, encode_with};
 use crate::error::{ParseWarning, Result, SubError, WarningSeverity};
@@ -174,6 +182,14 @@ impl FormatRegistry {
         reg.register(Box::new(scc::SccFormat));
         reg.register(Box::new(ebu_stl::EbuStlFormat));
         reg.register(Box::new(ebu_tt_d::EbuTtDFormat));
+        reg.register(Box::new(pac::PacFormat));
+        reg.register(Box::new(cavena890::Cavena890Format));
+        reg.register(Box::new(dcinema::DCinemaFormat));
+        reg.register(Box::new(bdn_xml::BdnXmlFormat));
+        reg.register(Box::new(dvd_studio_pro::DvdStudioProFormat));
+        reg.register(Box::new(f4_text::F4TextFormat));
+        reg.register(Box::new(youtube_markdown::YouTubeMarkdownFormat));
+        reg.register(Box::new(wistia_json::WistiaJsonFormat));
         reg.register(Box::new(microdvd::MicroDvdFormat));
         reg.register(Box::new(ttml::TtmlFormat));
         reg.register(Box::new(subviewer::SubViewerFormat));

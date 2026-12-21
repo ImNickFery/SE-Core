@@ -1,10 +1,134 @@
 //! WebVTT (`.vtt`) codec with support for `NOTE`, `STYLE`, `REGION`, cue IDs,
-//! cue settings (`align`, `line`, `position`, `size`), and `<v Speaker>` voice tags.
+//! cue settings (`align`, `line`, `position`, `size`), `<v Speaker>` voice tags,
+//! Apple TV HLS `X-TIMESTAMP-MAP`, and optional identical-timecode cue merging.
 
 use super::SubtitleFormat;
 use crate::error::{ParseWarning, Result, WarningSeverity};
 use crate::model::{Cue, Subtitle};
 use crate::time::{FrameRate, Timestamp};
+
+/// Parsed Apple TV / HLS `X-TIMESTAMP-MAP` header values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimestampMap {
+    /// 90 kHz MPEG-TS reference clock value (`MPEGTS:...`).
+    pub mpegts: u64,
+    /// Local WebVTT timestamp corresponding to `mpegts` (`LOCAL:...`).
+    pub local: Timestamp,
+}
+
+impl TimestampMap {
+    /// Effective offset to shift local WebVTT timestamps into the MPEG-TS timeline.
+    pub fn offset(&self) -> Timestamp {
+        Timestamp::from_micros((self.mpegts as i128 * 1_000_000 / 90_000) as i64) - self.local
+    }
+}
+
+/// Parses a WebVTT `X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000` header line or value.
+pub fn parse_timestamp_map(value: &str) -> Option<TimestampMap> {
+    let raw = value
+        .trim()
+        .strip_prefix("X-TIMESTAMP-MAP=")
+        .or_else(|| value.trim().strip_prefix("x-timestamp-map="))
+        .unwrap_or(value.trim());
+    let mut mpegts: Option<u64> = None;
+    let mut local: Option<Timestamp> = None;
+    for part in raw.split(',') {
+        let (k, v) = part.split_once(':')?;
+        match k.trim().to_ascii_uppercase().as_str() {
+            "MPEGTS" => {
+                mpegts = v.trim().parse::<u64>().ok();
+            }
+            "LOCAL" => {
+                local = Timestamp::parse_any(v.trim()).ok();
+            }
+            _ => {}
+        }
+    }
+    Some(TimestampMap {
+        mpegts: mpegts?,
+        local: local?,
+    })
+}
+
+/// Applies the `x-timestamp-map` header stored on `sub.metadata` to all cue timestamps.
+/// Returns `Some(offset)` when a valid map was found and applied.
+pub fn apply_timestamp_map(sub: &mut Subtitle) -> Option<Timestamp> {
+    let raw = sub.metadata.get("x-timestamp-map")?;
+    let map = parse_timestamp_map(raw)?;
+    let offset = map.offset();
+    if offset != Timestamp::ZERO {
+        for cue in &mut sub.cues {
+            cue.start += offset;
+            cue.end += offset;
+        }
+    }
+    Some(offset)
+}
+
+/// Merges WebVTT cues that share identical `(start, end)` timecodes (opt-in,
+/// matching Subtitle Edit's `WebVttMergeCuesWithIdenticalTimeCodes`):
+/// - Exact duplicate cues (same timecodes and same text) are dropped rather than stacked.
+/// - Cues with different `region:...` settings are never merged.
+/// - Cues with explicit `line:...%` settings merge only when within 10% vertically.
+pub fn merge_identical_vtt_cues(sub: &mut Subtitle) {
+    let original = std::mem::take(&mut sub.cues);
+    let mut out: Vec<Cue> = Vec::with_capacity(original.len());
+
+    for cue in original {
+        if let Some(target_idx) = out.iter().position(|prev| {
+            prev.start == cue.start
+                && prev.end == cue.end
+                && same_region(prev.settings.as_deref(), cue.settings.as_deref())
+                && compatible_line_pct(prev.settings.as_deref(), cue.settings.as_deref())
+        }) {
+            let prev = &mut out[target_idx];
+            if prev.text.trim() == cue.text.trim() {
+                // Drop exact duplicate from concatenated HLS segments.
+                continue;
+            }
+            if !prev.text.is_empty() && !cue.text.is_empty() {
+                prev.text.push('\n');
+            }
+            prev.text.push_str(&cue.text);
+        } else {
+            out.push(cue);
+        }
+    }
+
+    for (i, c) in out.iter_mut().enumerate() {
+        c.number = i + 1;
+    }
+    sub.cues = out;
+}
+
+fn setting_value<'a>(settings: Option<&'a str>, key: &str) -> Option<&'a str> {
+    let s = settings?;
+    for tok in s.split_whitespace() {
+        if let Some((k, v)) = tok.split_once(':')
+            && k.eq_ignore_ascii_case(key)
+        {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn same_region(a: Option<&str>, b: Option<&str>) -> bool {
+    setting_value(a, "region") == setting_value(b, "region")
+}
+
+fn parse_line_pct(settings: Option<&str>) -> Option<f64> {
+    let val = setting_value(settings, "line")?;
+    let pct_part = val.split(',').next()?.trim().strip_suffix('%')?;
+    pct_part.parse::<f64>().ok()
+}
+
+fn compatible_line_pct(a: Option<&str>, b: Option<&str>) -> bool {
+    match (parse_line_pct(a), parse_line_pct(b)) {
+        (Some(la), Some(lb)) => (la - lb).abs() <= 10.0,
+        _ => true,
+    }
+}
 
 /// WebVTT (`.vtt`) format codec.
 pub struct VttFormat;
@@ -47,18 +171,30 @@ impl SubtitleFormat for VttFormat {
             }
             let first_line = block.lines().next().unwrap_or("").trim();
 
-            if b_idx == 0 && first_line.starts_with("WEBVTT") {
-                if let Some(title) = first_line.strip_prefix("WEBVTT").map(str::trim)
-                    && !title.is_empty()
-                {
-                    sub.metadata.insert("title".into(), title.to_string());
-                }
-                for hdr in block.lines().skip(1) {
-                    if let Some((k, v)) = hdr.split_once(':') {
-                        sub.metadata
-                            .insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            if first_line == "WEBVTT"
+                || first_line.starts_with("WEBVTT ")
+                || first_line.starts_with("WEBVTT\t")
+            {
+                if b_idx == 0 {
+                    if let Some(title) = first_line.strip_prefix("WEBVTT").map(str::trim)
+                        && !title.is_empty()
+                    {
+                        sub.metadata.insert("title".into(), title.to_string());
+                    }
+                    for hdr in block.lines().skip(1) {
+                        let ht = hdr.trim();
+                        if let Some((k, v)) = ht.split_once('=')
+                            && k.trim().eq_ignore_ascii_case("X-TIMESTAMP-MAP")
+                        {
+                            sub.metadata
+                                .insert("x-timestamp-map".into(), v.trim().to_string());
+                        } else if let Some((k, v)) = ht.split_once(':') {
+                            sub.metadata
+                                .insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                        }
                     }
                 }
+                // Also skip repeated WEBVTT headers inside concatenated HLS segments.
                 continue;
             }
 
@@ -146,7 +282,15 @@ impl SubtitleFormat for VttFormat {
             out.push(' ');
             out.push_str(title);
         }
-        out.push_str("\n\n");
+        out.push('\n');
+        if let Some(tsm) = sub.metadata.get("x-timestamp-map")
+            && !tsm.trim().is_empty()
+        {
+            out.push_str("X-TIMESTAMP-MAP=");
+            out.push_str(tsm.trim());
+            out.push('\n');
+        }
+        out.push('\n');
 
         for extra in &sub.header_extras {
             if extra.starts_with("NOTE")
