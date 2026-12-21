@@ -5,8 +5,9 @@
 //! - UTF-16 LE / BE (with BOM or null-byte heuristic)
 //! - UTF-32 LE / BE (with BOM)
 //! - Windows-1256 (Persian / Arabic legacy `.srt` files)
-//! - Windows-1252 (Western European / ANSI)
-//! - ISO-8859-1 fallback
+//! - Windows-1250/1251/1252/1253/1254/1255, KOI8-R, ISO-8859-1/2
+//! - East Asian CJK multibyte encodings: **Shift_JIS (CP932)**, **EUC-JP**,
+//!   **GBK (CP936 / GB2312)**, **Big5 (CP950)**, and **EUC-KR (CP949)**
 
 use crate::error::{Result, SubError};
 
@@ -45,6 +46,16 @@ pub enum Encoding {
     Iso8859_2,
     /// ISO-8859-1 (Latin-1).
     Iso8859_1,
+    /// Shift_JIS / Windows-932 (Japanese).
+    ShiftJis,
+    /// EUC-JP (Japanese).
+    EucJp,
+    /// GBK / CP936 (Simplified Chinese, superset of GB2312).
+    Gbk,
+    /// Big5 / CP950 (Traditional Chinese).
+    Big5,
+    /// EUC-KR / CP949 (Korean).
+    EucKr,
 }
 
 impl Encoding {
@@ -67,6 +78,11 @@ impl Encoding {
             Self::Koi8R => "koi8-r",
             Self::Iso8859_2 => "iso-8859-2",
             Self::Iso8859_1 => "iso-8859-1",
+            Self::ShiftJis => "shift_jis",
+            Self::EucJp => "euc-jp",
+            Self::Gbk => "gbk",
+            Self::Big5 => "big5",
+            Self::EucKr => "euc-kr",
         }
     }
 
@@ -91,6 +107,13 @@ impl Encoding {
             "koi8-r" | "koi8r" | "koi8" => Ok(Self::Koi8R),
             "iso-8859-2" | "latin2" | "latin-2" => Ok(Self::Iso8859_2),
             "iso-8859-1" | "latin1" | "latin-1" => Ok(Self::Iso8859_1),
+            "shift-jis" | "shiftjis" | "sjis" | "cp932" | "ms932" | "windows-932" => {
+                Ok(Self::ShiftJis)
+            }
+            "euc-jp" | "eucjp" => Ok(Self::EucJp),
+            "gbk" | "gb2312" | "gb18030" | "cp936" | "windows-936" => Ok(Self::Gbk),
+            "big5" | "big-5" | "cp950" | "windows-950" => Ok(Self::Big5),
+            "euc-kr" | "euckr" | "cp949" | "uhc" | "windows-949" => Ok(Self::EucKr),
             other => Err(SubError::EncodingError(format!("unknown encoding: {other}"))),
         }
     }
@@ -188,7 +211,12 @@ pub fn decode_auto(bytes: &[u8]) -> Result<DecodedText> {
         });
     }
 
-    // 4. Statistical Windows-1256 (Persian/Arabic) vs Windows-1252 detector.
+    // 4. Strict East Asian CJK multibyte detection (guarded against Win-1256 false positives).
+    if let Some(cjk) = crate::encoding_cjk::detect_cjk(bytes) {
+        return decode_with(bytes, cjk);
+    }
+
+    // 5. Statistical Windows-1256 (Persian/Arabic) vs Windows-1252 detector.
     let enc = detect_legacy_8bit(bytes);
     decode_with(bytes, enc)
 }
@@ -246,6 +274,11 @@ pub fn decode_with(bytes: &[u8], encoding: Encoding) -> Result<DecodedText> {
         Encoding::Koi8R => (decode_table(bytes, &KOI8R_HIGH), false),
         Encoding::Iso8859_2 => (decode_table(bytes, &ISO8859_2_HIGH), false),
         Encoding::Iso8859_1 => (bytes.iter().map(|&b| b as char).collect(), false),
+        cjk @ (Encoding::ShiftJis
+        | Encoding::EucJp
+        | Encoding::Gbk
+        | Encoding::Big5
+        | Encoding::EucKr) => (crate::encoding_cjk::decode_cjk(bytes, cjk), false),
     };
 
     Ok(DecodedText {
@@ -310,6 +343,11 @@ pub fn encode_with(text: &str, encoding: Encoding) -> Result<Vec<u8>> {
             .chars()
             .map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' })
             .collect()),
+        cjk @ (Encoding::ShiftJis
+        | Encoding::EucJp
+        | Encoding::Gbk
+        | Encoding::Big5
+        | Encoding::EucKr) => Ok(crate::encoding_cjk::encode_cjk(text, cjk)),
     }
 }
 

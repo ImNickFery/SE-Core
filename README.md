@@ -12,10 +12,10 @@
 | فارسی / RTL / BiDi | اضافه‌شده به‌عنوان افزونه روی رشته‌ها | پشتیبانی بومی: تشخیص خودکار **Windows-1256**، تبدیل `ي`/`ك` به `ی`/`ک`، اصلاح نیم‌فاصله (`ZWNJ`)، علائم نگارشی فارسی و حالت‌های `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
 | تشخیص فرمت | زنجیرهٔ شرطی | رجیستری امتیازدهی‌شده (Confidence 0–100) + `ParseWarning` با شماره خط |
 | کانتینر ویدیو | MKV/MP4/TS | **استخراج بومی بدون FFmpeg از `MKV (EBML)`، `MP4 (tx3g)` و `MPEG-TS / M2TS` + پارسر `Chapters`** (`subcore::containers`) |
-| انکودینگ | کدپیج‌های متعدد | UTF-8/BOM, UTF-16 LE/BE (با و بدون BOM), UTF-32, **Win-1250/1251/1252/1253/1254/1255/1256 (فارسی)**, **KOI8-R**, **ISO-8859-1/2** |
+| انکودینگ | کدپیج‌های متعدد | UTF-8/BOM, UTF-16 LE/BE (با و بدون BOM), UTF-32, **Win-1250..1256 (فارسی)**, **KOI8-R**, **ISO-8859-1/2** + **CJK شرق آسیا (`Shift_JIS`, `EUC-JP`, `GBK`, `Big5`, `EUC-KR`)** |
 | CEA-608 / CEA-708 | Pop-On / Roll-Up / Paint-On + DTVCC | **CEA-608 SCC (هر ۳ حالت)** + **دکودر CEA-708 DTVCC** (`subcore::cea708`) |
 | فرمت‌های پخش و وب | 429 فرمت (بسیاری legacy) | **28 کدک کامل** (شامل باینری **EBU STL**, **PAC**, **Cavena 890**, **D-Cinema SMPTE/Interop**, **BDN XML**, **Apple DVD Studio Pro**, **CEA-608 SCC**, **EBU-TT-D / IMSC 1.1**, **Whisper/AWS JSON**, **Wistia JSON**, **F4 Text**, **YouTube Markdown**) |
-| Fix Common Errors | 42 فایل قانون | **36 قانون** با **اولویت‌بندی کانونیکال، Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent |
+| Fix Common Errors | 42 فایل قانون | **42 قانون** با **اولویت‌بندی کانونیکال، Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent (شامل `FixMisreadQuotes`، `FixContinuationStyle`، `FixCasing`، `FixAloneLowercaseI`، `FixUnneededSpaces` و `FixHyphensAddDash`) |
 | همگام‌سازی (Sync) | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)** و **Shot-Change Snapping** |
 | تاریخچه تغییرات | وابسته به UI | `HistoryStack` (Undo/Redo) داخلی در هسته |
 | ایمنی و وابستگی | .NET Runtime + ده‌ها پکیج | `#![forbid(unsafe_code)]` و **صفر وابستگی خارجی** (آماده برای CLI، GUI، WASM، Python/C FFI) |
@@ -23,7 +23,7 @@
 ## ساختار Workspace
 
 - `crates/subcore` — کتابخانه‌ی هسته متنی و کانتینر (کاملاً مستقل و بدون وابستگی)
-- `crates/subbitmap` — کدک‌های باینری زیرنویس تصویری (**Blu-ray PGS `.sup`** Load+Save، **DVD VobSub `.idx`/`.sub`**، BT.709 YCbCr، trim، binarization برای OCR و خروجی PNG بدون وابستگی)
+- `crates/subbitmap` — کدک‌های باینری زیرنویس تصویری (**Blu-ray PGS `.sup`** Load+Save، **DVD VobSub `.idx`/`.sub`** Load+Save، **DVB Subtitles ETS 300 743** 2/4/8-bpp، **BDN XML + PNG export**، BT.709 YCbCr، trim، binarization برای OCR و خروجی PNG بدون وابستگی)
 - `crates/subtool` — ابزار خط فرمان (الهام‌گرفته از `seconv`)
 
 ## فرمت‌های پشتیبانی‌شده (۲۸ کدک کامل Load + Save)

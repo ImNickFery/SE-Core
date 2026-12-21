@@ -21,6 +21,7 @@ pub mod autobreak;
 pub mod cea708;
 pub mod containers;
 pub mod encoding;
+pub mod encoding_cjk;
 pub mod error;
 pub mod fix;
 pub mod formats;

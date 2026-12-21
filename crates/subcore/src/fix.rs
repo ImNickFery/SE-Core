@@ -84,6 +84,18 @@ pub enum FixRule {
     FixShortLines,
     /// Pair missing Spanish inverted question/exclamation marks (`¿` / `¡`).
     FixSpanishInvertedMarks,
+    /// Fix OCR-misread quotes (`"Hello'`, `'Hello"`, `'Hello'`, `''Hello''` → `"Hello"`).
+    FixMisreadQuotes,
+    /// Enforce consistent trailing `...` continuation style between continuing cues.
+    FixContinuationStyle,
+    /// Capitalize standalone lowercase English `i` (`i`, `i'm`, `i'll`, `i've`, `i'd`).
+    FixAloneLowercaseI,
+    /// Convert accidental ALL-CAPS lines to sentence case while preserving acronyms & `I`.
+    FixCasing,
+    /// Remove unneeded spaces inside `(...)`, `[...]`, and HTML tags (`<i> hi </i>`).
+    FixUnneededSpaces,
+    /// Add missing `- ` on line 1 of a 2-line cue when line 2 begins with `- `.
+    FixHyphensAddDash,
 }
 
 impl FixRule {
@@ -126,6 +138,12 @@ impl FixRule {
             Self::FixShortGaps => "short-gaps",
             Self::FixShortLines => "short-lines",
             Self::FixSpanishInvertedMarks => "spanish-inverted-marks",
+            Self::FixMisreadQuotes => "misread-quotes",
+            Self::FixContinuationStyle => "continuation-style",
+            Self::FixAloneLowercaseI => "alone-lowercase-i",
+            Self::FixCasing => "fix-casing",
+            Self::FixUnneededSpaces => "unneeded-spaces",
+            Self::FixHyphensAddDash => "add-dash-dialogue",
         }
     }
 
@@ -168,6 +186,12 @@ impl FixRule {
             "short-gaps" => Some(Self::FixShortGaps),
             "short-lines" => Some(Self::FixShortLines),
             "spanish-inverted-marks" | "spanish" => Some(Self::FixSpanishInvertedMarks),
+            "misread-quotes" => Some(Self::FixMisreadQuotes),
+            "continuation-style" | "continuation" => Some(Self::FixContinuationStyle),
+            "alone-lowercase-i" | "lowercase-i" => Some(Self::FixAloneLowercaseI),
+            "fix-casing" | "casing" | "all-caps" => Some(Self::FixCasing),
+            "unneeded-spaces" => Some(Self::FixUnneededSpaces),
+            "add-dash-dialogue" | "hyphens-add" => Some(Self::FixHyphensAddDash),
             _ => None,
         }
     }
@@ -189,30 +213,36 @@ impl FixRule {
             Self::FixUnbalancedTags => 10,
             Self::FixEllipses => 11,
             Self::FixUnneededPeriods => 12,
-            Self::FixDoubleApostrophes => 13,
-            Self::FixDoubleDash => 14,
-            Self::FixSpacesAroundPunctuation => 15,
-            Self::FixMissingOpenBracket => 16,
-            Self::AddMissingQuotes => 17,
-            Self::FixDialogsOnOneLine => 18,
-            Self::FixDialogueHyphens => 19,
-            Self::FixHyphensRemoveDashSingleLine => 20,
-            Self::MergeSameTimeCodes => 21,
-            Self::RemoveEmptyLinesAndCues => 22,
-            Self::FixUnnecessaryLeadingDots => 23,
-            Self::FixMissingPeriodsAtEndOfLine => 24,
-            Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => 25,
-            Self::FixStartWithUppercaseLetterAfterColon => 26,
-            Self::FixStartWithUppercaseLetterAfterParagraph => 27,
-            Self::FixSpanishInvertedMarks => 28,
-            Self::FixShortLines => 29,
-            Self::FixShortDisplayTimes => 30,
-            Self::FixLongDisplayTimes => 31,
-            Self::FixOverlappingTimecodes => 32,
-            Self::FixShortGaps => 33,
-            Self::Fix3PlusLines => 34,
-            Self::FixLongLines => 35,
-            Self::FixRtlBiDi => 36,
+            Self::FixMisreadQuotes => 13,
+            Self::FixDoubleApostrophes => 14,
+            Self::FixDoubleDash => 15,
+            Self::FixUnneededSpaces => 16,
+            Self::FixSpacesAroundPunctuation => 17,
+            Self::FixMissingOpenBracket => 18,
+            Self::AddMissingQuotes => 19,
+            Self::FixDialogsOnOneLine => 20,
+            Self::FixDialogueHyphens => 21,
+            Self::FixHyphensAddDash => 22,
+            Self::FixHyphensRemoveDashSingleLine => 23,
+            Self::MergeSameTimeCodes => 24,
+            Self::RemoveEmptyLinesAndCues => 25,
+            Self::FixUnnecessaryLeadingDots => 26,
+            Self::FixMissingPeriodsAtEndOfLine => 27,
+            Self::FixCasing => 28,
+            Self::FixAloneLowercaseI => 29,
+            Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => 30,
+            Self::FixStartWithUppercaseLetterAfterColon => 31,
+            Self::FixStartWithUppercaseLetterAfterParagraph => 32,
+            Self::FixSpanishInvertedMarks => 33,
+            Self::FixContinuationStyle => 34,
+            Self::FixShortLines => 35,
+            Self::FixShortDisplayTimes => 36,
+            Self::FixLongDisplayTimes => 37,
+            Self::FixOverlappingTimecodes => 38,
+            Self::FixShortGaps => 39,
+            Self::Fix3PlusLines => 40,
+            Self::FixLongLines => 41,
+            Self::FixRtlBiDi => 42,
         }
     }
 
@@ -231,22 +261,28 @@ impl FixRule {
             Self::FixUnbalancedTags,
             Self::FixEllipses,
             Self::FixUnneededPeriods,
+            Self::FixMisreadQuotes,
             Self::FixDoubleApostrophes,
             Self::FixDoubleDash,
+            Self::FixUnneededSpaces,
             Self::FixSpacesAroundPunctuation,
             Self::FixMissingOpenBracket,
             Self::AddMissingQuotes,
             Self::FixDialogsOnOneLine,
             Self::FixDialogueHyphens,
+            Self::FixHyphensAddDash,
             Self::FixHyphensRemoveDashSingleLine,
             Self::MergeSameTimeCodes,
             Self::RemoveEmptyLinesAndCues,
             Self::FixUnnecessaryLeadingDots,
             Self::FixMissingPeriodsAtEndOfLine,
+            Self::FixCasing,
+            Self::FixAloneLowercaseI,
             Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph,
             Self::FixStartWithUppercaseLetterAfterColon,
             Self::FixStartWithUppercaseLetterAfterParagraph,
             Self::FixSpanishInvertedMarks,
+            Self::FixContinuationStyle,
             Self::FixShortLines,
             Self::FixShortDisplayTimes,
             Self::FixLongDisplayTimes,
@@ -483,6 +519,24 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
             }
             FixRule::FixSpanishInvertedMarks => {
                 fix_text_rule(&mut working, rule, &mut report, fix_spanish_inverted_marks)
+            }
+            FixRule::FixMisreadQuotes => {
+                fix_text_rule(&mut working, rule, &mut report, fix_misread_quotes)
+            }
+            FixRule::FixContinuationStyle => {
+                fix_continuation_style(&mut working, &mut report);
+            }
+            FixRule::FixAloneLowercaseI => {
+                fix_text_rule(&mut working, rule, &mut report, fix_alone_lowercase_i)
+            }
+            FixRule::FixCasing => {
+                fix_text_rule(&mut working, rule, &mut report, fix_casing)
+            }
+            FixRule::FixUnneededSpaces => {
+                fix_text_rule(&mut working, rule, &mut report, fix_unneeded_spaces)
+            }
+            FixRule::FixHyphensAddDash => {
+                fix_text_rule(&mut working, rule, &mut report, fix_hyphens_add_dash)
             }
         }
     }
@@ -1268,6 +1322,437 @@ fn fix_spanish_inverted_marks(text: &str) -> String {
     }
     if trimmed.ends_with('!') && !trimmed.contains('¡') && !crate::rtl::line_is_rtl(trimmed) {
         return format!("¡{trimmed}");
+    }
+    text.to_string()
+}
+
+fn split_outer_tags(s: &str) -> (&str, &str, &str) {
+    let mut start = 0usize;
+    let bytes = s.as_bytes();
+    while start < bytes.len() {
+        if bytes[start] == b'<'
+            && let Some(end) = s[start..].find('>')
+        {
+            start += end + 1;
+            continue;
+        }
+        if bytes[start] == b'{'
+            && let Some(end) = s[start..].find('}')
+        {
+            start += end + 1;
+            continue;
+        }
+        break;
+    }
+    let mut end = bytes.len();
+    while end > start {
+        if bytes[end - 1] == b'>'
+            && let Some(open) = s[start..end].rfind('<')
+        {
+            end = start + open;
+            continue;
+        }
+        if bytes[end - 1] == b'}'
+            && let Some(open) = s[start..end].rfind('{')
+        {
+            end = start + open;
+            continue;
+        }
+        break;
+    }
+    (&s[..start], &s[start..end], &s[end..])
+}
+
+fn is_leading_elision(inner: &str) -> bool {
+    let lower = inner.to_ascii_lowercase();
+    for el in ["'cause", "'em", "'til", "'round", "'n'"] {
+        if lower.starts_with(el) {
+            return true;
+        }
+    }
+    // Decade abbreviations like `'60s`, `'90s`
+    let b = inner.as_bytes();
+    b.len() >= 3 && b[0] == b'\'' && b[1].is_ascii_digit() && b[2].is_ascii_digit()
+}
+
+fn is_trailing_contraction_or_possessive(before_quote: &str) -> bool {
+    const NON_POSSESSIVE_S: &[&str] = &[
+        "yes", "his", "was", "has", "this", "thus", "plus", "bus", "gas", "its", "us", "as", "is",
+        "miss", "kiss", "less", "loss", "pass", "boss", "mess", "guess", "glass", "class", "dress",
+        "press", "grass", "cross",
+    ];
+    let lower = before_quote.to_ascii_lowercase();
+    if let Some(last_word) = lower.split_whitespace().next_back() {
+        let w = last_word.trim_matches(|c: char| !c.is_ascii_alphabetic());
+        if w.ends_with('s') && w.len() >= 3 && !NON_POSSESSIVE_S.contains(&w) {
+            return true; // boys', parents', Parkers'
+        }
+        if w.ends_with("in") && w.len() >= 4 {
+            return true; // goin', leavin'
+        }
+    }
+    false
+}
+
+fn fix_misread_quotes_segment(raw: &str) -> String {
+    if raw.is_empty() || crate::rtl::line_is_rtl(raw) || raw.contains('„') {
+        return raw.to_string();
+    }
+    let (lead_tags, body, trail_tags) = split_outer_tags(raw);
+    let (dash_prefix, inner) = if let Some(rest) = body.strip_prefix("- ") {
+        ("- ", rest)
+    } else {
+        ("", body)
+    };
+    if inner.len() < 2 {
+        return raw.to_string();
+    }
+
+    // Inline `"Stop' he said.` / `He said "yes'.` when there is exactly one `"` and one mismatched `'`.
+    let quote_count = inner.bytes().filter(|&b| b == b'"').count();
+    let apos_count = inner.bytes().filter(|&b| b == b'\'').count();
+
+    let fixed_inner = if let Some(res) = fix_outer_quote_pair(inner) {
+        res
+    } else if quote_count == 1 && apos_count == 1 && !inner.starts_with('\'') {
+        // Inline `"word'` or `'word"`
+        if let Some(dq_pos) = inner.find('"')
+            && let Some(sq_pos) = inner.find('\'')
+            && dq_pos < sq_pos
+            && !is_trailing_contraction_or_possessive(&inner[..sq_pos])
+            && (sq_pos + 1 == inner.len()
+                || matches!(inner.as_bytes()[sq_pos + 1], b' ' | b'.' | b',' | b'!' | b'?'))
+            && inner
+                .as_bytes()
+                .get(sq_pos.saturating_sub(1))
+                .is_some_and(|b| !b.is_ascii_whitespace())
+        {
+            let mut s = inner.to_string();
+            s.replace_range(sq_pos..sq_pos + 1, "\"");
+            s
+        } else {
+            inner.to_string()
+        }
+    } else {
+        inner.to_string()
+    };
+
+    format!("{lead_tags}{dash_prefix}{fixed_inner}{trail_tags}")
+}
+
+fn fix_outer_quote_pair(inner: &str) -> Option<String> {
+    let open_tok = if inner.starts_with("''") {
+        "''"
+    } else if inner.starts_with('"') {
+        "\""
+    } else if inner.starts_with('\'') {
+        "'"
+    } else {
+        return None;
+    };
+
+    // Guard against `'Cause`, `'em`, `'60s` etc. when single apostrophe opens.
+    if open_tok == "'" && is_leading_elision(inner) {
+        return None;
+    }
+
+    // Allow trailing sentence punctuation outside the closing quote (e.g. `'Hello'.`).
+    let trimmed_end = inner.trim_end_matches(['.', ',', '!', '?']);
+    let trailing_punct = &inner[trimmed_end.len()..];
+    let after_open = &trimmed_end[open_tok.len()..];
+    if after_open.is_empty() {
+        return None;
+    }
+
+    let close_tok = if after_open.ends_with("''") {
+        "''"
+    } else if after_open.ends_with('"') {
+        "\""
+    } else if after_open.ends_with('\'') {
+        "'"
+    } else {
+        return None;
+    };
+
+    let core = &after_open[..after_open.len() - close_tok.len()];
+    if core.is_empty() {
+        return None;
+    }
+
+    // Already properly double-quoted.
+    if open_tok == "\"" && close_tok == "\"" {
+        return None;
+    }
+
+    // Guard against `'Cause I'm leavin'`, `"I'm goin'`, `"We stayed at the Parkers'.`,
+    // `"We ate at my parents'`, `'em all'`.
+    if close_tok == "'" {
+        let core_no_punct = core.trim_end_matches(['.', ',', '!', '?']);
+        if is_trailing_contraction_or_possessive(core_no_punct) {
+            return None;
+        }
+    }
+
+    // Guard against `"He said 'hi'` (single quotes embedded inside outer double quotes).
+    if open_tok == "\"" && close_tok == "'" && core.contains('\'') {
+        let inner_apos = core.bytes().filter(|&b| b == b'\'').count();
+        // Allow genuine apostrophe inside a contraction (`don't`), block paired `'hi'` (`>= 1` spaced `'`).
+        if core.contains(" '") || inner_apos >= 2 {
+            return None;
+        }
+    }
+
+    // Guard against `'Hello' and "bye"` or `"Hello' and 'bye'` (two separate quoted phrases).
+    if (open_tok == "'" && close_tok == "\"" && core.contains("' "))
+        || (open_tok == "\"" && close_tok == "'" && core.contains("' "))
+    {
+        return None;
+    }
+
+    // Guard against `I'm 'fine'` or `She said 'hi' to me.` — already rejected because open_tok checks start.
+    // Replace mismatched/double-apostrophe outer pair with `"`.
+    Some(format!("\"{core}\"{trailing_punct}"))
+}
+
+fn fix_misread_quotes(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() >= 2 && lines.iter().any(|l| l.trim_start().starts_with("- ")) {
+        // Dialogue: fix line-by-line
+        return lines
+            .iter()
+            .map(|l| fix_misread_quotes_segment(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    fix_misread_quotes_segment(text)
+}
+
+fn fix_continuation_style(sub: &mut Subtitle, report: &mut FixReport) {
+    let max_gap = Timestamp::from_millis(1_000);
+    for i in 0..sub.cues.len().saturating_sub(1) {
+        let gap = sub.cues[i + 1].start - sub.cues[i].end;
+        if gap > max_gap || gap < Timestamp::ZERO {
+            continue;
+        }
+        let cur_plain = sub.cues[i].plain_text();
+        let next_plain = sub.cues[i + 1].plain_text();
+        let cur_t = cur_plain.trim();
+        let next_t = next_plain.trim();
+        if cur_t.is_empty() || next_t.is_empty() || crate::rtl::line_is_rtl(cur_t) {
+            continue;
+        }
+        // Skip SDH cues like `[door slams]` or `(sighs)` or music lines.
+        if cur_t.starts_with('[')
+            || cur_t.starts_with('(')
+            || next_t.starts_with('[')
+            || next_t.starts_with('(')
+            || cur_t.contains('♪')
+            || next_t.contains('♪')
+        {
+            continue;
+        }
+        // Skip cues already ending with terminal punctuation or ellipsis.
+        if cur_t.ends_with(['.', '!', '?', '…', ':', ';', '-']) {
+            continue;
+        }
+        // Continue when next cue begins with a lowercase letter.
+        let Some(first_next) = next_t.chars().next() else {
+            continue;
+        };
+        if !first_next.is_lowercase() {
+            continue;
+        }
+        let (lead, body, trail) = split_outer_tags(&sub.cues[i].text);
+        let trimmed_body = body.trim_end();
+        if !trimmed_body.ends_with(['.', '!', '?', '…']) {
+            let before = sub.cues[i].text.clone();
+            sub.cues[i].text = format!("{lead}{trimmed_body}...{trail}");
+            report.changes.push(FixChange {
+                cue_number: i + 1,
+                rule: FixRule::FixContinuationStyle,
+                before,
+                after: sub.cues[i].text.clone(),
+            });
+        }
+    }
+}
+
+fn fix_alone_lowercase_i(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_tag = false;
+    for i in 0..chars.len() {
+        let ch = chars[i];
+        if ch == '<' || ch == '{' {
+            in_tag = true;
+        }
+        if !in_tag && ch == 'i' {
+            let prev_ok = i == 0 || !chars[i - 1].is_alphanumeric();
+            let next_ok = if i + 1 >= chars.len() {
+                true
+            } else {
+                let n = chars[i + 1];
+                !n.is_alphanumeric()
+                    && (n != '\''
+                        || matches!(
+                            chars.get(i + 2).copied(),
+                            Some('m' | 'd' | 'l' | 'v' | 'M' | 'D' | 'L' | 'V')
+                        ))
+            };
+            if prev_ok && next_ok {
+                // Skip `i.` inside abbreviations? Only capitalize true standalone `i` or `i'm`/`i'll`/`i've`/`i'd`.
+                let is_contraction = chars.get(i + 1) == Some(&'\'');
+                let prev_is_period = i > 0 && chars[i - 1] == '.';
+                if !prev_is_period && (is_contraction || chars.get(i + 1) != Some(&'.')) {
+                    out.push('I');
+                } else {
+                    out.push('i');
+                }
+            } else {
+                out.push('i');
+            }
+        } else {
+            out.push(ch);
+        }
+        if ch == '>' || ch == '}' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn fix_casing(text: &str) -> String {
+    if crate::rtl::line_is_rtl(text) {
+        return text.to_string();
+    }
+    let plain: String = crate::richtext::RichText::parse(text).to_plain_text();
+    let trimmed = plain.trim();
+    if trimmed.is_empty()
+        || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+        || (trimmed.starts_with('(') && trimmed.ends_with(')'))
+    {
+        return text.to_string();
+    }
+    let upper = trimmed.chars().filter(|c| c.is_ascii_uppercase()).count();
+    let lower = trimmed.chars().filter(|c| c.is_ascii_lowercase()).count();
+    let words = trimmed.split_whitespace().count();
+    // Only touch clear ALL-CAPS lines (no lowercase letters, >= 2 words and >= 8 uppercase letters).
+    if lower > 0 || upper < 8 || words < 2 {
+        return text.to_string();
+    }
+
+    const ACRONYMS: &[&str] = &[
+        "USA", "FBI", "CIA", "NASA", "TV", "DVD", "UK", "OK", "AI", "CEO", "VIP", "DNA", "UN",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut in_tag = false;
+    let mut cap_next = true;
+    let mut cur = String::new();
+    let flush_word = |w: &mut String, cap: &mut bool, dst: &mut String| {
+        if w.is_empty() {
+            return;
+        }
+        let alpha: String = w.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+        if ACRONYMS.contains(&alpha.as_str()) {
+            dst.push_str(w);
+            *cap = false;
+        } else if alpha == "I" || w.starts_with("I'") {
+            let mut first = true;
+            for ch in w.chars() {
+                if first && ch == 'I' {
+                    dst.push('I');
+                    first = false;
+                } else {
+                    dst.push(ch.to_ascii_lowercase());
+                }
+            }
+            *cap = false;
+        } else {
+            for ch in w.chars() {
+                if *cap && ch.is_ascii_alphabetic() {
+                    dst.push(ch.to_ascii_uppercase());
+                    *cap = false;
+                } else {
+                    dst.push(ch.to_ascii_lowercase());
+                }
+            }
+        }
+        if w.ends_with(['.', '!', '?']) {
+            *cap = true;
+        }
+        w.clear();
+    };
+
+    for ch in text.chars() {
+        if ch == '<' || ch == '{' {
+            flush_word(&mut cur, &mut cap_next, &mut out);
+            in_tag = true;
+            out.push(ch);
+            continue;
+        }
+        if in_tag {
+            out.push(ch);
+            if ch == '>' || ch == '}' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if ch.is_whitespace() || ch == '\n' {
+            flush_word(&mut cur, &mut cap_next, &mut out);
+            out.push(ch);
+            if ch == '\n' && text.contains("\n-") {
+                cap_next = true;
+            }
+        } else {
+            cur.push(ch);
+        }
+    }
+    flush_word(&mut cur, &mut cap_next, &mut out);
+    out
+}
+
+fn fix_unneeded_spaces(text: &str) -> String {
+    let mut s = text.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        s = s.replace(&format!("{open} "), &open.to_string());
+        s = s.replace(&format!(" {close}"), &close.to_string());
+    }
+    // Trim leading/trailing spaces inside common HTML style tags: `<i> hi </i>` -> `<i>hi</i>`
+    for tag in ["i", "b", "u", "s"] {
+        let open = format!("<{tag}> ");
+        let open_clean = format!("<{tag}>");
+        let close = format!(" </{tag}>");
+        let close_clean = format!("</{tag}>");
+        while s.contains(&open) {
+            s = s.replace(&open, &open_clean);
+        }
+        while s.contains(&close) {
+            s = s.replace(&close, &close_clean);
+        }
+    }
+    s
+}
+
+fn fix_hyphens_add_dash(text: &str) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() != 2 {
+        return text.to_string();
+    }
+    let (l1_tags, l1_body, l1_trail) = split_outer_tags(lines[0]);
+    let (_, l2_body, _) = split_outer_tags(lines[1]);
+    let l1_t = l1_body.trim_start();
+    let l2_t = l2_body.trim_start();
+    if !l1_t.starts_with('-')
+        && !l1_t.is_empty()
+        && (l2_t.starts_with("- ") || l2_t.starts_with("– "))
+    {
+        return format!("{l1_tags}- {l1_t}{l1_trail}\n{}", lines[1]);
     }
     text.to_string()
 }

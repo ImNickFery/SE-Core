@@ -348,6 +348,139 @@ fn decode_dvd_field(
     }
 }
 
+/// Formats a [`VobSubIndex`] back to a valid DVD `.idx` metadata file.
+pub fn encode_vobsub_idx(idx: &VobSubIndex) -> String {
+    let mut out = format!(
+        "# VobSub index file, v7 (do not modify this line!)\n\
+         size: {}x{}\n\
+         palette: ",
+        idx.width, idx.height
+    );
+    let pal: Vec<String> = idx
+        .palette
+        .iter()
+        .take(16)
+        .map(|c| format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+        .collect();
+    out.push_str(&pal.join(", "));
+    out.push('\n');
+    for e in &idx.entries {
+        let (_, h, m, s, ms) = e.timestamp.to_hms_ms();
+        out.push_str(&format!(
+            "timestamp: {h:02}:{m:02}:{s:02}:{ms:03}, filepos: {:09x}\n",
+            e.filepos
+        ));
+    }
+    out
+}
+
+/// Encodes a 2-bpp (4-color) [`IndexedBitmap`] into a standalone DVD SPU packet
+/// compatible with [`decode_vobsub_spu`].
+pub fn encode_vobsub_spu(bmp: &IndexedBitmap) -> Vec<u8> {
+    let w = bmp.width;
+    let h = bmp.height;
+    let mut rle = Vec::new();
+
+    // Top field (even rows), then bottom field (odd rows).
+    let top_off = 4usize;
+    encode_dvd_field(bmp, 0, &mut rle);
+    let bot_off = 4 + rle.len();
+    encode_dvd_field(bmp, 1, &mut rle);
+
+    let ctrl_off = 4 + rle.len();
+    // Minimal SPU control sequence: SET_COLOR (0x03), SET_ALPHA (0x04), SET_DAREA (0x05),
+    // SET_DSPXA (0x06), STA_DSP (0x01), END (0xFF).
+    let x2 = w.saturating_sub(1);
+    let y2 = h.saturating_sub(1);
+    let mut ctrl = vec![
+        0x00, 0x00, // date = 0
+        ((ctrl_off as u16) >> 8) as u8,
+        ctrl_off as u8, // next = self (end of chain)
+        0x03, 0x32, 0x10, // SET_COLOR: indices 3,2,1,0
+        0x04, 0xFF, 0xF0, // SET_ALPHA: 3,2,1 opaque, 0 transparent
+        0x05,
+        0x00,
+        ((x2 >> 8) & 0x0F) as u8,
+        (x2 & 0xFF) as u8,
+        0x00,
+        ((y2 >> 8) & 0x0F) as u8,
+        (y2 & 0xFF) as u8,
+        0x06,
+        (top_off >> 8) as u8, top_off as u8,
+        (bot_off >> 8) as u8, bot_off as u8,
+        0x01, // STA_DSP
+        0xFF, // END
+    ];
+
+    let total_len = ctrl_off + ctrl.len();
+    let mut out = Vec::with_capacity(total_len);
+    out.extend_from_slice(&(total_len as u16).to_be_bytes());
+    out.extend_from_slice(&(ctrl_off as u16).to_be_bytes());
+    out.extend_from_slice(&rle);
+    out.append(&mut ctrl);
+    out
+}
+
+fn encode_dvd_field(bmp: &IndexedBitmap, start_row: usize, dst: &mut Vec<u8>) {
+    let w = bmp.width as usize;
+    let h = bmp.height as usize;
+    let mut y = start_row;
+    while y < h {
+        let mut x = 0usize;
+        let mut nw = NibbleWriter::default();
+        while x < w {
+            let color = bmp.pixels[y * w + x] & 0x03;
+            let mut run = 1usize;
+            while x + run < w && run < 255 && (bmp.pixels[y * w + x + run] & 0x03) == color {
+                run += 1;
+            }
+            let code = ((run as u16) << 2) | color as u16;
+            if run <= 3 {
+                nw.push(code as u8);
+            } else if run <= 15 {
+                nw.push((code >> 4) as u8);
+                nw.push((code & 0x0F) as u8);
+            } else if run <= 63 {
+                nw.push((code >> 8) as u8);
+                nw.push(((code >> 4) & 0x0F) as u8);
+                nw.push((code & 0x0F) as u8);
+            } else {
+                nw.push((code >> 12) as u8);
+                nw.push(((code >> 8) & 0x0F) as u8);
+                nw.push(((code >> 4) & 0x0F) as u8);
+                nw.push((code & 0x0F) as u8);
+            }
+            x += run;
+        }
+        nw.flush_to(dst);
+        y += 2;
+    }
+}
+
+#[derive(Default)]
+struct NibbleWriter {
+    high: Option<u8>,
+    buf: Vec<u8>,
+}
+
+impl NibbleWriter {
+    fn push(&mut self, nib: u8) {
+        let n = nib & 0x0F;
+        if let Some(h) = self.high.take() {
+            self.buf.push((h << 4) | n);
+        } else {
+            self.high = Some(n);
+        }
+    }
+
+    fn flush_to(mut self, dst: &mut Vec<u8>) {
+        if let Some(h) = self.high.take() {
+            self.buf.push(h << 4);
+        }
+        dst.extend_from_slice(&self.buf);
+    }
+}
+
 struct NibbleReader<'a> {
     data: &'a [u8],
     byte_pos: usize,
