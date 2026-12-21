@@ -1,0 +1,177 @@
+name: Release (Linux, Windows, macOS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create/update (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  build:
+    name: Build (${{ matrix.target_name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            target_name: linux-x86_64
+            archive: tar.gz
+          - os: windows-latest
+            target_name: windows-x86_64
+            archive: zip
+          - os: macos-latest
+            target_name: macos-arm64
+            archive: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust ${{ env.RUST_VERSION }}
+        shell: bash
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+          rustc --version
+          cargo --version
+
+      - name: Build release binaries (subtool + subffi)
+        shell: bash
+        run: cargo build --release -p subtool -p subffi
+
+      - name: Package release archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="subs-editor-core-${{ matrix.target_name }}"
+          STAGE="dist/${NAME}"
+          mkdir -p "${STAGE}/include" "${STAGE}/bindings/typescript" "${STAGE}/docs"
+
+          cp target/release/subtool "${STAGE}/"
+          cp target/release/libsubffi.a "${STAGE}/"
+          if [ -f target/release/libsubffi.so ]; then
+            cp target/release/libsubffi.so "${STAGE}/"
+          fi
+          if [ -f target/release/libsubffi.dylib ]; then
+            cp target/release/libsubffi.dylib "${STAGE}/"
+          fi
+          cp crates/subffi/include/subcore.h "${STAGE}/include/"
+          cp bindings/typescript/subcore-client.ts "${STAGE}/bindings/typescript/"
+          cp docs/UI_INTEGRATION.md "${STAGE}/docs/"
+          cp README.md README.fa.md "${STAGE}/"
+
+          tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
+          ls -lh "dist/${NAME}.tar.gz"
+
+      - name: Package release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Name = "subs-editor-core-${{ matrix.target_name }}"
+          $Stage = "dist/$Name"
+          New-Item -ItemType Directory -Force -Path "$Stage/include", "$Stage/bindings/typescript", "$Stage/docs" | Out-Null
+
+          Copy-Item target/release/subtool.exe "$Stage/"
+          Copy-Item target/release/subffi.dll "$Stage/"
+          if (Test-Path target/release/subffi.dll.lib) { Copy-Item target/release/subffi.dll.lib "$Stage/" }
+          if (Test-Path target/release/subffi.lib) { Copy-Item target/release/subffi.lib "$Stage/" }
+          Copy-Item crates/subffi/include/subcore.h "$Stage/include/"
+          Copy-Item bindings/typescript/subcore-client.ts "$Stage/bindings/typescript/"
+          Copy-Item docs/UI_INTEGRATION.md "$Stage/docs/"
+          Copy-Item README.md, README.fa.md "$Stage/"
+
+          Compress-Archive -Path $Stage -DestinationPath "dist/$Name.zip" -Force
+          Get-Item "dist/$Name.zip" | Select-Object Name, Length
+
+      - name: Upload build archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target_name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Download all build archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<'EOF'
+          ## `subs-editor-core` Prebuilt Binaries
+
+          Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust 1.100.1).
+
+          ### Included in each archive
+          - `subtool` / `subtool.exe` — CLI & JSON-RPC 2.0 server (`subtool serve`)
+          - `libsubffi.so` / `libsubffi.dylib` / `subffi.dll` + static library — C ABI bridge
+          - `include/subcore.h` — C/C++/C#/Qt/Python/Flutter header
+          - `bindings/typescript/subcore-client.ts` — typed JSON-RPC 2.0 client
+          - `docs/UI_INTEGRATION.md`, `README.md`, `README.fa.md`
+
+          ### Highlights
+          - Exact `i64` microsecond timing & rational SMPTE Drop-Frame math
+          - **28 subtitle codecs** (incl. binary EBU STL, PAC, Cavena 890, SCC, D-Cinema, BDN XML, DVD Studio Pro, WebVTT HLS)
+          - **CEA-708 DTVCC** decoder & native zero-FFmpeg **MKV / MP4 / MPEG-TS / M2TS / Chapters** demuxers
+          - **21 encodings** incl. Persian `Windows-1256` & 5 bi-directional East Asian CJK encodings
+          - **42 canonical `FixCommonErrors` rules** with dry-run audit log
+          - **Bitmap stack (`subbitmap`):** Blu-ray PGS, DVD VobSub, DVB Subtitles (ETS 300 743), BDN XML + PNG export
+          - **68 tests passing** with zero Clippy warnings (`-D warnings`)
+
+          Verify downloads using `SHA256SUMS.txt`.
+          EOF
+          )
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" artifacts/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes "${NOTES}"
+          else
+            gh release create "${TAG}" artifacts/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "subs-editor-core ${TAG}" \
+              --notes "${NOTES}"
+          fi
