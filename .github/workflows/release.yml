@@ -1,4 +1,4 @@
-name: Release (12 Targets — Linux, Windows, macOS, WASM)
+name: Release (16 Targets — Linux, Windows, macOS, Android, WASM)
 
 on:
   push:
@@ -95,6 +95,28 @@ jobs:
             apt: ""
             linker_env: ""
 
+          # Android (NDK API 21 — arm64-v8a, armeabi-v7a, x86_64, x86)
+          - os: ubuntu-26.04
+            target: aarch64-linux-android
+            kind: android
+            apt: ""
+            linker_env: "aarch64-linux-android21-clang"
+          - os: ubuntu-26.04
+            target: armv7-linux-androideabi
+            kind: android
+            apt: ""
+            linker_env: "armv7a-linux-androideabi21-clang"
+          - os: ubuntu-26.04
+            target: x86_64-linux-android
+            kind: android
+            apt: ""
+            linker_env: "x86_64-linux-android21-clang"
+          - os: ubuntu-26.04
+            target: i686-linux-android
+            kind: android
+            apt: ""
+            linker_env: "i686-linux-android21-clang"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -118,7 +140,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -n "${{ matrix.linker_env }}" ]; then
+          if [ "${{ matrix.kind }}" != "android" ] && [ -n "${{ matrix.linker_env }}" ]; then
             export ${{ matrix.linker_env }}
           fi
           TARGET="${{ matrix.target }}"
@@ -136,6 +158,25 @@ jobs:
               ;;
             wasm_lib)
               cargo rustc --release --target "${TARGET}" -p subffi --lib --crate-type cdylib
+              ;;
+            android)
+              NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+              if [ -z "${NDK}" ] && [ -d /usr/local/lib/android/sdk/ndk ]; then
+                NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)
+              fi
+              if [ -z "${NDK}" ] || [ ! -d "${NDK}" ]; then
+                echo "Android NDK not found; installing via sdkmanager..."
+                sudo /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --install "ndk;27.2.12479018" >/dev/null
+                NDK=/usr/local/lib/android/sdk/ndk/27.2.12479018
+              fi
+              BIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+              UPPER=$(echo "${TARGET}" | tr '[:lower:]-' '[:upper:]_')
+              export "CARGO_TARGET_${UPPER}_LINKER=${BIN}/${{ matrix.linker_env }}"
+              export "CARGO_TARGET_${UPPER}_AR=${BIN}/llvm-ar"
+              export "CC_${TARGET}=${BIN}/${{ matrix.linker_env }}"
+              export "AR_${TARGET}=${BIN}/llvm-ar"
+              echo "Using Android NDK: ${NDK} (${{ matrix.linker_env }})"
+              cargo build --release --target "${TARGET}" -p subtool -p subffi
               ;;
           esac
 
@@ -229,7 +270,7 @@ jobs:
         run: |
           set -euo pipefail
           NOTES=$(cat <<'EOF'
-          ## `subs-editor-core` Prebuilt Binaries (12 Targets)
+          ## `subs-editor-core` Prebuilt Binaries (16 Targets)
 
           Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust 1.100.1).
 
@@ -237,6 +278,7 @@ jobs:
           - **Linux:** `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`, `riscv64gc-unknown-linux-gnu`
           - **Windows:** `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `i686-pc-windows-msvc`
           - **macOS:** `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel)
+          - **Android (NDK API 21):** `aarch64-linux-android` (`arm64-v8a`), `armv7-linux-androideabi` (`armeabi-v7a`), `x86_64-linux-android`, `i686-linux-android`
           - **WebAssembly:** `wasm32-wasip1` (`subtool.wasm`), `wasm32-unknown-unknown` (`subffi.wasm`)
 
           ### Included in each archive
