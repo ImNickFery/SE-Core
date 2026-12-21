@@ -88,7 +88,7 @@ fn fix_double_dash_single_line_dash_spanish_and_3plus_lines() {
         },
     );
     assert_eq!(es.cues[0].text, "¿Como estas?");
-    assert_eq!(FixRule::all_rules().len(), 36);
+    assert_eq!(FixRule::all_rules().len(), 42);
 }
 
 #[test]
