@@ -11,6 +11,9 @@
 | مدیریت تگ‌ها و استایل | Regex روی رشته‌های HTML/ASS | **AST ساخت‌یافته (`RichText` / `Span` / `TextStyle`)** با تبدیل دقیق و ایمن |
 | فارسی / RTL / BiDi | اضافه‌شده به‌عنوان افزونه روی رشته‌ها | پشتیبانی بومی: تشخیص خودکار **Windows-1256**، تبدیل `ي`/`ك` به `ی`/`ک`، اصلاح نیم‌فاصله (`ZWNJ`)، علائم نگارشی فارسی و حالت‌های `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
 | تشخیص فرمت | زنجیرهٔ شرطی | رجیستری امتیازدهی‌شده (Confidence 0–100) + `ParseWarning` با شماره خط |
+| کانتینر ویدیو | MKV/MP4/TS | **استخراج بومی بدون FFmpeg از `MKV (EBML)` و `MP4 (tx3g)`** (`subcore::containers` / `subtool tracks` & `extract`) |
+| انکودینگ | کدپیج‌های متعدد | UTF-8/BOM, UTF-16 LE/BE (با و بدون BOM), UTF-32, **Win-1250/1251/1252/1253/1254/1255/1256 (فارسی)**, **KOI8-R**, **ISO-8859-1/2** |
+| CEA-608 (SCC) | Pop-On / Roll-Up / Paint-On | **هر ۳ حالت Pop-On + Roll-Up (`RU2/3/4`) + Paint-On (`RDC`)** + کاراکترهای خاص و extended Latin |
 | فرمت‌های پخش و وب | 429 فرمت (بسیاری legacy) | **20 کدک کامل** (شامل باینری **EBU STL**, **CEA-608 SCC**, **EBU-TT-D / IMSC 1.1**, **Whisper/AWS JSON**) |
 | Fix Common Errors | 42 فایل قانون | **36 قانون** با **اولویت‌بندی کانونیکال، Dry-Run / Audit Log (`FixChange`)** و طراحی idempotent |
 | همگام‌سازی (Sync) | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)** و **Shot-Change Snapping** |

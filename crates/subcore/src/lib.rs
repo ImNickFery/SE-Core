@@ -18,6 +18,7 @@
 //! - **Built-in Undo/Redo history stack** ([`HistoryStack`]).
 
 pub mod autobreak;
+pub mod containers;
 pub mod encoding;
 pub mod error;
 pub mod fix;

@@ -30,6 +30,8 @@ fn main() -> ExitCode {
         "sync" => cmd_sync(&reg, &args[1..]),
         "merge-bilingual" => cmd_merge_bilingual(&reg, &args[1..]),
         "replace" => cmd_replace(&reg, &args[1..]),
+        "tracks" => cmd_tracks(&args[1..]),
+        "extract" => cmd_extract(&reg, &args[1..]),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
 
@@ -55,7 +57,9 @@ USAGE:
   subtool qc <input> [--profile netflix-en|netflix-fa|bbc|ebu]
   subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
-  subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]"
+  subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]
+  subtool tracks <video.mkv|video.mp4>
+  subtool extract <video.mkv|video.mp4> <output> [--track N]"
     );
 }
 
@@ -349,5 +353,54 @@ fn cmd_replace(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     reg.save_file(&report.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!("Replaced {n} occurrence(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_tracks(args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("missing <video> path")?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let tracks = subcore::containers::list_subtitle_tracks(&bytes).map_err(|e| e.to_string())?;
+    if tracks.is_empty() {
+        println!("No subtitle tracks found in {path}");
+        return Ok(());
+    }
+    println!("{:<8} {:<16} {:<8} {:<6} NAME", "TRACK", "CODEC", "LANG", "TEXT");
+    for t in tracks {
+        println!(
+            "{:<8} {:<16} {:<8} {:<6} {}",
+            t.track_number,
+            t.codec_id,
+            t.language.as_deref().unwrap_or("-"),
+            if t.is_text { "yes" } else { "no" },
+            t.name.as_deref().unwrap_or("")
+        );
+    }
+    Ok(())
+}
+
+fn cmd_extract(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool extract <video.mkv|video.mp4> <output> [--track N]".into());
+    }
+    let bytes = std::fs::read(&args[0]).map_err(|e| e.to_string())?;
+    let tracks = subcore::containers::list_subtitle_tracks(&bytes).map_err(|e| e.to_string())?;
+    let track_no = if args.len() >= 4 && args[2] == "--track" {
+        args[3].parse::<u64>().map_err(|_| "invalid --track number")?
+    } else {
+        tracks
+            .iter()
+            .find(|t| t.is_text)
+            .map(|t| t.track_number)
+            .ok_or("no extractable text subtitle track found")?
+    };
+    let sub = subcore::containers::extract_subtitle_track(&bytes, track_no)
+        .map_err(|e| e.to_string())?;
+    reg.save_file(&sub, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Extracted track #{track_no} ({} cues) -> {}",
+        sub.len(),
+        args[1]
+    );
     Ok(())
 }

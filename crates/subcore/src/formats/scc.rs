@@ -54,6 +54,10 @@ impl SubtitleFormat for SccFormat {
         let mut italic = false;
         let mut active_cue_start: Option<Timestamp> = None;
         let mut active_cue_text: Option<String> = None;
+        // CEA-608 display mode: 0 = Pop-On, 2/3/4 = Roll-Up N rows, 1 = Paint-On.
+        let mut rollup_rows: usize = 0;
+        let mut paint_on = false;
+        let mut roll_lines: Vec<String> = Vec::new();
 
         let flush_line = |buf: &mut Vec<String>, line: &mut String, ital: &mut bool| {
             if *ital && !line.is_empty() {
@@ -118,11 +122,29 @@ impl SubtitleFormat for SccFormat {
                     prev_ctrl = Some((b1, b2));
 
                     match (b1, b2) {
-                        // RCL: Resume Caption Loading (start Pop-On buffer)
+                        // RCL: Resume Caption Loading (Pop-On mode)
                         (0x14, 0x20) => {
+                            rollup_rows = 0;
+                            paint_on = false;
                             buffer_lines.clear();
                             cur_line.clear();
                             italic = false;
+                        }
+                        // RU2 / RU3 / RU4: Roll-Up Captions (2, 3, or 4 visible rolling rows)
+                        (0x14, 0x25..=0x27) => {
+                            rollup_rows = (b2 - 0x23) as usize;
+                            paint_on = false;
+                            if active_cue_start.is_none() {
+                                active_cue_start = Some(pair_ts);
+                            }
+                        }
+                        // RDC: Resume Direct Captioning (Paint-On live mode)
+                        (0x14, 0x29) => {
+                            rollup_rows = 0;
+                            paint_on = true;
+                            if active_cue_start.is_none() {
+                                active_cue_start = Some(pair_ts);
+                            }
                         }
                         // ENM: Erase Non-displayed Memory
                         (0x14, 0x2E) => {
@@ -132,7 +154,21 @@ impl SubtitleFormat for SccFormat {
                         }
                         // EDM: Erase Displayed Memory (ends current displayed cue)
                         (0x14, 0x2C) => {
-                            if let (Some(st), Some(txt)) =
+                            if rollup_rows > 0 || paint_on {
+                                flush_line(&mut roll_lines, &mut cur_line, &mut italic);
+                                if !roll_lines.is_empty()
+                                    && let Some(st) = active_cue_start.take()
+                                {
+                                    let end = pair_ts.max(st + Timestamp::from_millis(100));
+                                    sub.cues.push(Cue::new(
+                                        sub.cues.len() + 1,
+                                        st,
+                                        end,
+                                        roll_lines.join("\n"),
+                                    ));
+                                    roll_lines.clear();
+                                }
+                            } else if let (Some(st), Some(txt)) =
                                 (active_cue_start.take(), active_cue_text.take())
                             {
                                 let end = pair_ts.max(st + Timestamp::from_millis(100));
@@ -154,9 +190,42 @@ impl SubtitleFormat for SccFormat {
                                 buffer_lines.clear();
                             }
                         }
-                        // CR: Carriage Return
+                        // CR: Carriage Return (advances Roll-Up window and commits previous snapshot)
                         (0x14, 0x2D) => {
-                            flush_line(&mut buffer_lines, &mut cur_line, &mut italic);
+                            if rollup_rows > 0 {
+                                flush_line(&mut roll_lines, &mut cur_line, &mut italic);
+                                if !roll_lines.is_empty() {
+                                    if let Some(st) = active_cue_start.take() {
+                                        let end = pair_ts.max(st + Timestamp::from_millis(100));
+                                        sub.cues.push(Cue::new(
+                                            sub.cues.len() + 1,
+                                            st,
+                                            end,
+                                            roll_lines.join("\n"),
+                                        ));
+                                    }
+                                    while roll_lines.len() >= rollup_rows {
+                                        roll_lines.remove(0);
+                                    }
+                                    active_cue_start = Some(pair_ts);
+                                }
+                            } else {
+                                flush_line(&mut buffer_lines, &mut cur_line, &mut italic);
+                            }
+                        }
+                        // Special North American character set (`11 30..=3F`: ® ° ½ ¿ ™ ¢ £ ♪ ...)
+                        (0x11, 0x30..=0x3F) => {
+                            if let Some(ch) = decode_cea608_special(b2) {
+                                cur_line.push(ch);
+                            }
+                        }
+                        // Extended Spanish/French/Portuguese/German chars (`12 20..3F`, `13 20..3F`)
+                        (0x12, 0x20..=0x3F) | (0x13, 0x20..=0x3F) => {
+                            if let Some(ch) = decode_cea608_extended(b1, b2) {
+                                // Extended char replaces the fallback char preceding it per spec.
+                                cur_line.pop();
+                                cur_line.push(ch);
+                            }
                         }
                         // Mid-row italic ON (`11 2E` / `11 2F`)
                         (0x11, 0x2E) | (0x11, 0x2F) => {
@@ -192,8 +261,20 @@ impl SubtitleFormat for SccFormat {
             }
         }
 
-        // Flush any unclosed active cue.
-        if let (Some(st), Some(txt)) = (active_cue_start.take(), active_cue_text.take()) {
+        // Flush any unclosed active cue (Pop-On, Roll-Up, or Paint-On).
+        if rollup_rows > 0 || paint_on {
+            flush_line(&mut roll_lines, &mut cur_line, &mut italic);
+            if !roll_lines.is_empty()
+                && let Some(st) = active_cue_start.take()
+            {
+                sub.cues.push(Cue::new(
+                    sub.cues.len() + 1,
+                    st,
+                    st + Timestamp::from_millis(3000),
+                    roll_lines.join("\n"),
+                ));
+            }
+        } else if let (Some(st), Some(txt)) = (active_cue_start.take(), active_cue_text.take()) {
             sub.cues.push(Cue::new(
                 sub.cues.len() + 1,
                 st,
@@ -333,6 +414,53 @@ fn decode_cea608_char(b: u8) -> Option<char> {
             _ => Some(b as char),
         },
         0x7F => Some('█'),
+        _ => None,
+    }
+}
+
+fn decode_cea608_special(b2: u8) -> Option<char> {
+    match b2 {
+        0x30 => Some('®'),
+        0x31 => Some('°'),
+        0x32 => Some('½'),
+        0x33 => Some('¿'),
+        0x34 => Some('™'),
+        0x35 => Some('¢'),
+        0x36 => Some('£'),
+        0x37 => Some('♪'),
+        0x38 => Some('à'),
+        0x39 => Some('\u{00A0}'),
+        0x3A => Some('è'),
+        0x3B => Some('â'),
+        0x3C => Some('ê'),
+        0x3D => Some('î'),
+        0x3E => Some('ô'),
+        0x3F => Some('û'),
+        _ => None,
+    }
+}
+
+fn decode_cea608_extended(b1: u8, b2: u8) -> Option<char> {
+    match (b1, b2) {
+        (0x12, 0x20) => Some('Á'),
+        (0x12, 0x21) => Some('É'),
+        (0x12, 0x22) => Some('Ó'),
+        (0x12, 0x23) => Some('Ú'),
+        (0x12, 0x24) => Some('Ü'),
+        (0x12, 0x25) => Some('ü'),
+        (0x12, 0x27) => Some('¡'),
+        (0x12, 0x2C) => Some('«'),
+        (0x12, 0x2F) => Some('»'),
+        (0x13, 0x20) => Some('Ã'),
+        (0x13, 0x21) => Some('ã'),
+        (0x13, 0x22) => Some('Í'),
+        (0x13, 0x26) => Some('Õ'),
+        (0x13, 0x27) => Some('õ'),
+        (0x13, 0x30) => Some('Ä'),
+        (0x13, 0x31) => Some('ä'),
+        (0x13, 0x32) => Some('Ö'),
+        (0x13, 0x33) => Some('ö'),
+        (0x13, 0x34) => Some('ß'),
         _ => None,
     }
 }
