@@ -97,7 +97,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux cross-compiler (if needed)
         if: matrix.apt != ''
@@ -186,7 +186,7 @@ jobs:
           Get-Item "dist/$Name.zip" | Select-Object Name, Length
 
       - name: Upload build archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
           path: |
@@ -201,7 +201,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download all build archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
