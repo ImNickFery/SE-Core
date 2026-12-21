@@ -22,7 +22,8 @@
 
 ## ساختار Workspace
 
-- `crates/subcore` — کتابخانه‌ی هسته (کاملاً مستقل و بدون وابستگی)
+- `crates/subcore` — کتابخانه‌ی هسته متنی و کانتینر (کاملاً مستقل و بدون وابستگی)
+- `crates/subbitmap` — کدک‌های باینری زیرنویس تصویری (**Blu-ray PGS `.sup`** Load+Save، **DVD VobSub `.idx`/`.sub`**، BT.709 YCbCr، trim، binarization برای OCR و خروجی PNG بدون وابستگی)
 - `crates/subtool` — ابزار خط فرمان (الهام‌گرفته از `seconv`)
 
 ## فرمت‌های پشتیبانی‌شده (۲۰ کدک کامل Load + Save)
