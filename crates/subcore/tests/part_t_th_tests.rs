@@ -40,7 +40,9 @@ fn persian_win1256_not_misdetected_as_cjk() {
     let auto = decode_auto(&bytes).unwrap();
     assert_eq!(auto.encoding, Encoding::Windows1256);
     assert!(auto.text.contains("سلام"));
-    assert!(auto.text.contains("فارسی"));
+    // Legacy Win-1256 encodes Persian `ی` as `0xED` (Arabic `ي`), matching Subtitle Edit.
+    let normalized = subcore::rtl::normalize_persian(&auto.text, false);
+    assert!(normalized.contains("فارسی"));
 }
 
 #[test]

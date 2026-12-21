@@ -287,10 +287,13 @@ fn score_cjk_candidate(
                     kana_count += 1;
                     score += 12;
                 }
-                // Hangul syllables & Jamo (unmistakable Korean)
-                0xAC00..=0xD7AF | 0x3130..=0x318F => {
+                // Hangul syllables (unmistakable Korean when dominant over Hanja)
+                0xAC00..=0xD7AF => {
                     hangul_count += 1;
-                    score += 12;
+                }
+                // Standalone Compatibility Jamo (`ㅃ ㅛ ㅑ ㅟ` — typical EUC-JP-as-EUC-KR garbage)
+                0x3130..=0x318F => {
+                    score -= 4;
                 }
                 // CJK punctuation & full-width forms
                 0x3000..=0x303F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 => {
@@ -312,11 +315,33 @@ fn score_cjk_candidate(
             let cp = ch as u32;
             if (0xFF61..=0xFF9F).contains(&cp) {
                 half_kata_count += 1;
-                score += 6;
             } else {
                 score -= 4;
             }
             i += 1;
+        }
+    }
+
+    // Half-width katakana (`0xA1..=0xDF`) in Shift_JIS collides heavily with GBK/Big5 lead bytes:
+    // reward it only alongside genuine full-width Hiragana/Katakana, penalize otherwise.
+    if half_kata_count > 0 {
+        if kana_count > 0 {
+            score += half_kata_count as i64 * 2;
+        } else {
+            score -= half_kata_count as i64 * 3;
+        }
+        if half_kata_count > mb_count {
+            score -= (half_kata_count - mb_count) as i64 * 4;
+        }
+    }
+
+    // Real Korean (`EUC-KR`) text is dominated by Hangul syllables. Mixed Hangul + Hanja salad
+    // (typical when GBK Chinese is speculatively decoded as EUC-KR) is strongly penalized.
+    if hangul_count > 0 {
+        if hangul_count >= han_count.saturating_mul(2) {
+            score += hangul_count as i64 * 12;
+        } else {
+            score -= hangul_count as i64 * 2;
         }
     }
 
@@ -337,14 +362,14 @@ fn score_cjk_candidate(
     }
 
     // Strong tie-breaker bonuses matching real script expectations.
-    if enc == Encoding::ShiftJis && (kana_count > 0 || half_kata_count > 0) {
-        score += 4;
+    if enc == Encoding::ShiftJis && kana_count > 0 {
+        score += 6;
     }
     if enc == Encoding::EucJp && kana_count > 0 {
-        score += 3;
+        score += 8;
     }
-    if enc == Encoding::EucKr && hangul_count > 0 {
-        score += 6;
+    if enc == Encoding::EucKr && hangul_count > 0 && hangul_count >= han_count.saturating_mul(2) {
+        score += 8;
     }
 
     if score >= 8 { Some(score) } else { None }
