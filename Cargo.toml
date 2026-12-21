@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/subcore", "crates/subbitmap", "crates/subtool"]
+members = ["crates/subcore", "crates/subbitmap", "crates/subtool", "crates/subffi"]
 
 [workspace.package]
 version = "0.1.0"

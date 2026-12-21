@@ -103,4 +103,10 @@ jobs:
           echo "=== replace ==="
           "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep.srt" "world" "universe" --whole-word
 
+          echo "=== serve (JSON-RPC 2.0 stdio UI bridge) ==="
+          printf '{"jsonrpc":"2.0","id":1,"method":"engine.info"}\n{"jsonrpc":"2.0","id":2,"method":"formats.list"}\n' \
+            | "$BIN" serve | tee "$WORK/rpc.out"
+          grep -q '"protocol":"jsonrpc-2.0"' "$WORK/rpc.out"
+          grep -q '"format_count":28' "$WORK/rpc.out"
+
           echo "=== ALL SMOKE TESTS PASSED ==="

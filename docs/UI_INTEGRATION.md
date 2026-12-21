@@ -1,0 +1,119 @@
+# Connecting UIs to `subs-editor-core`
+
+`subs-editor-core` exposes **one unified zero-dependency protocol** across every UI technology:
+
+| UI Stack | Recommended Bridge | Entry Point |
+|---|---|---|
+| **Tauri (React/Vue/Svelte/Solid)** | In-process Rust `SessionHost` or `subtool serve` sidecar | `subcore::SessionHost` + `bindings/typescript/subcore-client.ts` |
+| **Electron / Node / VS Code / Neovim** | Long-lived subprocess IPC (newline-delimited JSON-RPC 2.0) | `subtool serve` |
+| **C / C++ / Qt / C# (WPF, Avalonia, WinUI) / Swift / Go / Flutter** | Native C ABI shared or static library | `crates/subffi` + `crates/subffi/include/subcore.h` |
+| **Python (PyQt, Gradio, Streamlit, Whisper)** | `ctypes` (`libsubffi.so` / `subffi.dll`) or `subprocess` (`subtool serve`) | `subcore_session_rpc` or `subtool serve` |
+| **Web / Browser / WebAssembly** | Compile `subcore` to `wasm32` and wrap `SessionHost::handle_json` | `subcore::bridge::SessionHost` |
+
+All timestamps crossing the JSON-RPC wire are **exact signed `i64` microseconds** (`start_us`, `end_us`).
+
+---
+
+## 1. Tauri (Rust backend + React/TypeScript frontend)
+
+```rust
+use std::sync::Mutex;
+use subcore::SessionHost;
+
+struct EngineState(Mutex<SessionHost>);
+
+#[tauri::command]
+fn subcore_rpc(state: tauri::State<'_, EngineState>, request: String) -> String {
+    state.0.lock().unwrap().handle_json(&request)
+}
+```
+
+Frontend:
+
+```ts
+import { invoke } from "@tauri-apps/api/core";
+import { SubcoreClient } from "./bindings/typescript/subcore-client";
+
+const client = new SubcoreClient((req) => invoke<string>("subcore_rpc", { request: req }));
+const doc = await client.openText(srtContent);
+const fixes = await client.previewFixes(doc.doc_id, { rules: ["all"] });
+```
+
+---
+
+## 2. Electron / Node.js (`subtool serve`)
+
+```ts
+import { spawn } from "node:child_process";
+import readline from "node:readline";
+import { SubcoreClient } from "./bindings/typescript/subcore-client";
+
+const proc = spawn("subtool", ["serve"]);
+const rl = readline.createInterface({ input: proc.stdout });
+const pending: Array<(line: string) => void> = [];
+rl.on("line", (line) => pending.shift()?.(line));
+
+const client = new SubcoreClient((req) => new Promise((resolve) => {
+  pending.push(resolve);
+  proc.stdin.write(req + "\n");
+}));
+
+console.log(await client.engineInfo());
+```
+
+---
+
+## 3. Python (`ctypes` with `libsubffi`)
+
+```python
+import ctypes, json
+
+lib = ctypes.CDLL("./target/release/libsubffi.so")  # or subffi.dll on Windows
+lib.subcore_session_new.restype = ctypes.c_void_p
+lib.subcore_session_free.argtypes = [ctypes.c_void_p]
+lib.subcore_session_rpc.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+lib.subcore_session_rpc.restype = ctypes.c_void_p
+lib.subcore_string_free.argtypes = [ctypes.c_void_p]
+
+session = lib.subcore_session_new()
+try:
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "formats.list"}).encode()
+    ptr = lib.subcore_session_rpc(session, req)
+    print(json.loads(ctypes.cast(ptr, ctypes.c_char_p).value.decode()))
+    lib.subcore_string_free(ptr)
+finally:
+    lib.subcore_session_free(session)
+```
+
+---
+
+## 4. C / C++ / Qt / C# (`subcore.h`)
+
+Build the native library:
+
+```sh
+cargo build --release -p subffi
+# Outputs target/release/libsubffi.so + libsubffi.a (or subffi.dll + subffi.lib on Windows)
+```
+
+Include [`crates/subffi/include/subcore.h`](../crates/subffi/include/subcore.h) and link against `subffi`:
+
+```c
+SubcoreSession *s = subcore_session_new();
+char *resp = subcore_session_rpc(s, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"engine.info\"}");
+puts(resp);
+subcore_string_free(resp);
+subcore_session_free(s);
+```
+
+---
+
+## 5. JSON-RPC 2.0 Method Reference
+
+- **Meta:** `engine.info`, `formats.list`, `fix.rules`, `qc.profiles`
+- **Documents:** `doc.open_text`, `doc.open_file`, `doc.list`, `doc.get` (supports `offset` + `limit` pagination), `doc.save_text`, `doc.save_file`, `doc.close`
+- **Interactive Editing & History:** `cue.update`, `cue.insert`, `cue.delete`, `cue.split`, `cue.merge`, `doc.undo`, `doc.redo`
+- **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check`
+- **Sync:** `sync.shift`, `sync.change_fps`, `sync.linear`
+- **Search:** `search.find`, `search.replace`
+- **Containers (zero FFmpeg):** `container.tracks`, `container.extract`

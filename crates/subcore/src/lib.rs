@@ -18,6 +18,7 @@
 //! - **Built-in Undo/Redo history stack** ([`HistoryStack`]).
 
 pub mod autobreak;
+pub mod bridge;
 pub mod cea708;
 pub mod containers;
 pub mod encoding;
@@ -36,6 +37,7 @@ pub mod sync;
 pub mod time;
 pub mod tools;
 
+pub use bridge::{OpenDocument, SessionHost, handle_stateless_json};
 pub use encoding::Encoding;
 pub use error::{ParseWarning, Result, SubError, WarningSeverity};
 pub use fix::{FixChange, FixOptions, FixReport, FixRule, apply_fixes};

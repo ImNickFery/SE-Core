@@ -32,6 +32,7 @@ fn main() -> ExitCode {
         "replace" => cmd_replace(&reg, &args[1..]),
         "tracks" => cmd_tracks(&args[1..]),
         "extract" => cmd_extract(&reg, &args[1..]),
+        "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
 
@@ -59,7 +60,8 @@ USAGE:
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
   subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]
   subtool tracks <video.mkv|video.mp4>
-  subtool extract <video.mkv|video.mp4> <output> [--track N]"
+  subtool extract <video.mkv|video.mp4> <output> [--track N]
+  subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout"
     );
 }
 
@@ -402,5 +404,25 @@ fn cmd_extract(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
         sub.len(),
         args[1]
     );
+    Ok(())
+}
+
+fn cmd_serve() -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let mut host = subcore::SessionHost::new();
+
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let resp = host.handle_json(trimmed);
+        writeln!(out, "{resp}").map_err(|e| e.to_string())?;
+        out.flush().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
