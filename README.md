@@ -1,27 +1,29 @@
 <div align="center">
 
-# `subs-editor-core`
+# `SE-Core`
 
 **A high-precision, zero-dependency subtitle processing engine written in pure Rust (Edition 2024).**
 
-Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) — redesigned from the ground up for exact integer timing, memory safety, native RTL/Persian & CJK support, and zero external dependencies.
+Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) — redesigned from the ground up for exact integer timing, memory safety, native Persian/RTL & CJK support, multi-UI integration, and zero external dependencies.
 
-[English](README.md) · [فارسی](README.fa.md)
+[English](README.md) · [فارسی](README.fa.md) · [UI Integration Guide](docs/UI_INTEGRATION.md) · [Releases (16 Targets)](https://github.com/ImNickFery/SE-Core/releases)
 
+[![CI](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ImNickFery/SE-Core?label=Release)](https://github.com/ImNickFery/SE-Core/releases)
 ![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
-![Unsafe](https://img.shields.io/badge/unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-65%20passing-brightgreen)
+![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
+![Tests](https://img.shields.io/badge/Tests-68%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
 
 ---
 
-## Why `subs-editor-core`?
+## Why `SE-Core`?
 
-| Capability | Subtitle Edit (`libse`) | `subs-editor-core` |
+| Capability | Subtitle Edit (`libse`) | `SE-Core` |
 |---|---|---|
 | **Timing precision** | `double` milliseconds (floating-point drift on repeated FPS conversions) | Exact signed `i64` **microseconds** (1,000× finer, **zero drift**) |
 | **Frame rates** | Floating-point / nominal | Exact rational `num / den` + **SMPTE Drop-Frame** (`29.97 DF`, `59.94 DF`) |
@@ -31,11 +33,12 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 | **Format detection** | Sequential conditional checks | **Confidence-scored registry (0–100)** + structured `ParseWarning` diagnostics |
 | **Container demuxing** | MKV / MP4 / TS (.NET libraries) | **Pure-Rust, zero-FFmpeg** demuxers for **MKV/WebM (EBML)**, **MP4/MOV (`tx3g`)**, **MPEG-TS (188) / M2TS (192)** + **Chapters** |
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (Pop-On, Roll-Up, Paint-On) + **CEA-708 DTVCC** decoder |
-| **Bitmap Subtitles** | PGS / VobSub / DVBSub | Separate `subbitmap` crate: **PGS `.sup`** (load+save), **VobSub `.idx`/`.sub`** (load+save), **DVBSub ETS 300 743** (2/4/8-bpp), **BDN XML + PNG export** |
+| **Bitmap Subtitles** | PGS / VobSub / DVBSub | Dedicated `subbitmap` crate: **PGS `.sup`** (load+save), **VobSub `.idx`/`.sub`** (load+save), **DVBSub ETS 300 743** (2/4/8-bpp), **BDN XML + PNG export** |
 | **Fix Common Errors** | 42 fixer classes | **42 canonical-priority, idempotent rules** with **dry-run diff preview** & `FixChange` audit log |
 | **Sync & Drift** | Shift & 2-point adjust | Shift, rational FPS conversion, **multi-point least-squares drift regression**, shot-change snapping & gap bridging |
+| **UI Integration** | .NET / WinForms / Avalonia | Built-in **JSON-RPC 2.0 `SessionHost`** (`subtool serve`), **C ABI `subffi`** (`subcore.h`), and **TypeScript client** — ready for Flutter, Tauri, Solid/React, Qt, C#, Python, and WASM |
 | **Undo / Redo** | UI-coupled | Built-in core **`HistoryStack`** |
-| **Runtime & Safety** | .NET Runtime + many packages | **`#![forbid(unsafe_code)]`**, **0 external crates** — ready for CLI, GUI, WASM, or C/Python FFI |
+| **Runtime & Safety** | .NET Runtime + many packages | **`#![forbid(unsafe_code)]`** in core/bitmap/CLI and **0 external crates** |
 
 ---
 
@@ -43,26 +46,43 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 
 ```mermaid
 flowchart LR
-    CLI["crates/subtool<br/>(CLI binary)"] --> Core["crates/subcore<br/>(text, broadcast, containers, QC, sync, fix)"]
+    CLI["crates/subtool<br/>(CLI & JSON-RPC 2.0 server)"] --> Core["crates/subcore<br/>(text, broadcast, containers, QC, sync, fix, bridge)"]
+    FFI["crates/subffi<br/>(C ABI cdylib/staticlib + subcore.h)"] --> Core
     BMP["crates/subbitmap<br/>(PGS, VobSub, DVBSub, BDN PNG)"] --> Core
+    TS["bindings/typescript<br/>(typed JSON-RPC client)"] -.-> CLI
+    TS -.-> FFI
 ```
 
-| Crate | Purpose |
+| Component | Purpose |
 |---|---|
-| [`crates/subcore`](crates/subcore) | Core engine: timing, AST, 21 encodings (incl. 5 CJK), 28 subtitle codecs, CEA-708, MKV/MP4/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, sync, search, ops, undo/redo. |
-| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs: Blu-ray PGS (`.sup`), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
-| [`crates/subtool`](crates/subtool) | Headless command-line tool inspired by `seconv`. |
+| [`crates/subcore`](crates/subcore) | Core engine (`#![forbid(unsafe_code)]`): exact timing, AST, 21 encodings (incl. 5 CJK), 28 subtitle codecs, CEA-708, MKV/MP4/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, sync, search, ops, undo/redo, and JSON-RPC 2.0 `SessionHost`. |
+| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup`), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
+| [`crates/subffi`](crates/subffi) | Stable **C ABI** (`cdylib` + `staticlib`) with [`include/subcore.h`](crates/subffi/include/subcore.h) for C/C++/Qt, C#, Swift, Go, Dart/Flutter, and Python (`ctypes`/`cffi`). |
+| [`crates/subtool`](crates/subtool) | Headless CLI (`#![forbid(unsafe_code)]`) inspired by `seconv`, plus `subtool serve` (newline-delimited JSON-RPC 2.0 over `stdin`/`stdout`). |
+| [`bindings/typescript`](bindings/typescript/subcore-client.ts) | Zero-dependency typed TypeScript client (`SubcoreClient`) for Tauri, Electron, SolidJS/React, and WASM. |
+
+---
+
+## Prebuilt Releases (16 Targets)
+
+Download ready-to-use binaries (`subtool`, `libsubffi` shared/static, `subcore.h`, TypeScript client, and `SHA256SUMS.txt`) from [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases):
+
+- **Linux (5):** `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`, `riscv64gc-unknown-linux-gnu`
+- **Windows (3):** `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `i686-pc-windows-msvc`
+- **macOS (2):** `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel)
+- **Android NDK API 21 (4):** `aarch64-linux-android` (`arm64-v8a`), `armv7-linux-androideabi` (`armeabi-v7a`), `x86_64-linux-android`, `i686-linux-android`
+- **WebAssembly (2):** `wasm32-wasip1` (`subtool.wasm`), `wasm32-unknown-unknown` (`subffi.wasm`)
 
 ---
 
 ## Supported Subtitle Formats (28 Codecs)
 
-All codecs implement the unified `SubtitleFormat` trait in `subcore::formats` with load, save, and confidence-based auto-detection.
+All codecs implement `SubtitleFormat` in `subcore::formats` with load, save, and confidence-based auto-detection.
 
 | Category | Format | ID | Extensions | Mode |
 |---|---|---|---|---|
 | **Modern & Web** | SubRip | `srt` | `.srt` | time-based |
-| | WebVTT (incl. `NOTE`, `STYLE`, `REGION`, `<v>`, HLS `X-TIMESTAMP-MAP`, opt-in cue merging) | `vtt` | `.vtt`, `.webvtt` | time-based |
+| | WebVTT (`NOTE`, `STYLE`, `REGION`, `<v>`, HLS `X-TIMESTAMP-MAP`, opt-in cue merging) | `vtt` | `.vtt`, `.webvtt` | time-based |
 | | Advanced SubStation Alpha | `ass` | `.ass` | time-based |
 | | SubStation Alpha | `ssa` | `.ssa` | time-based |
 | | YouTube SBV | `sbv` | `.sbv` | time-based |
@@ -90,133 +110,71 @@ All codecs implement the unified `SubtitleFormat` trait in `subcore::formats` wi
 | | SubCore JSON (lossless µs + metadata) | `json` | `.subjson`, `.json` | time-based |
 | | Plain Text | `plaintext` | `.txt` | time-based |
 
-**Additional decoders & parsers**
+**Additional decoders & demuxers**
 - **CEA-708 DTVCC** (`subcore::cea708`): service-block extraction, windows (`DF0..7`, `CW`, `DSW`, `HDW`, `TGW`, `DLW`, `CLW`, `RST`), `SPA` italic/underline, `CR`, `G0`/`G1` (`0x7F` → `♪`).
-- **Containers (zero FFmpeg)** (`subcore::containers`):
-  - **Matroska / WebM** (`S_TEXT/UTF8`, `S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/WEBVTT` + `CodecPrivate`)
-  - **MP4 / M4V / MOV** (`tx3g` timed text)
-  - **MPEG-2 TS (188) & BDAV M2TS (192)** (`PAT → PMT` track discovery, PES reassembly with `PES_packet_length` clamping, 33-bit 90 kHz PTS)
-  - **Chapters** (`OGM`, `Matroska XML`, `YouTube` timestamps + conversion to `Subtitle`)
-- **Bitmap codecs** (`subbitmap`):
-  - **Blu-ray PGS (`.sup`)**: full load & save (`PCS`, `WDS`, `PDS`, multi-fragment `ODS`, `END`)
-  - **DVD VobSub (`.idx`/`.sub`)**: `.idx` load & save (`rrggbb` & `aarrggbb`), PS demuxer, SPU 2-bpp interlaced RLE load & save
-  - **DVB Subtitles (ETS 300 743)**: safe clamped `PES` parser (`parse_dvbsub_pes`) + `DDS`/`PCS`/`RCS`/`CDS`/`ODS` 2/4/8-bpp RLE decoder
-  - **BDN XML + PNG export**: `export_pgs_to_bdn` using an internal zero-dependency PNG encoder (stored DEFLATE + CRC32 + Adler-32)
+- **Containers (zero FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`), MP4/MOV (`tx3g`), MPEG-2 TS (188) & BDAV M2TS (192) (`PAT → PMT`, PES reassembly, 33-bit 90 kHz PTS), and Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **Bitmap codecs** (`subbitmap`): Blu-ray PGS (`.sup`) load/save, DVD VobSub (`.idx`/`.sub`) load/save, DVB Subtitles (ETS 300 743, 2/4/8-bpp RLE + safe PES clamping), and BDN XML + zero-dependency PNG export.
 
 ---
 
 ## Character Encodings (21 Encodings, Zero Dependencies)
 
 - **Unicode:** UTF-8, UTF-8 BOM, UTF-16 LE / BE (with **and without** BOM detection), UTF-32 LE / BE
-- **Single-byte Legacy:** Windows-1256 (Persian / Arabic, with `ی → 0xED` compatibility), Windows-1252, Windows-1250, Windows-1251, Windows-1253, Windows-1254, Windows-1255 (Hebrew), KOI8-R, ISO-8859-2, ISO-8859-1
-- **East Asian CJK (official bi-directional sorted tables, `O(log N)`):**
-  - `Shift_JIS` / CP932 (incl. half-width katakana)
-  - `EUC-JP`
-  - `GBK` / CP936 (superset of GB2312)
-  - `Big5` / CP950
-  - `EUC-KR` / CP949
-
-Auto-detection strictly validates multibyte sequences and guards against false positives between Japanese Kana / Korean Hangul / Chinese Hanzi / standalone Compatibility Jamo / half-width Katakana / legacy Persian Windows-1256.
+- **Single-byte Legacy:** Windows-1256 (Persian / Arabic, `ی → 0xED` compatible), Windows-1252, Windows-1250, Windows-1251, Windows-1253, Windows-1254, Windows-1255 (Hebrew), KOI8-R, ISO-8859-2, ISO-8859-1
+- **East Asian CJK (official bi-directional sorted tables, `O(log N)`):** `Shift_JIS` / CP932, `EUC-JP`, `GBK` / CP936 (GB2312 superset), `Big5` / CP950, `EUC-KR` / CP949
 
 ---
 
-## `FixCommonErrors` Engine (42 Rules)
+## `FixCommonErrors` (42 Rules) & Broadcast QC
 
-Every rule in `subcore::fix::FixRule` has a canonical execution priority so single-pass runs are naturally idempotent, and supports `dry_run: true` returning a structured `Vec<FixChange>` audit log.
+Every rule in `subcore::fix::FixRule` has a canonical execution priority (single-pass idempotent) and supports `dry_run: true` returning a structured `Vec<FixChange>` audit log:
+- **Quotes & Punctuation:** `FixMisreadQuotes`, `AddMissingQuotes`, `FixDoubleApostrophes`, `FixEllipses`, `FixUnneededPeriods`, `FixMissingPeriodsAtEndOfLine`, `FixSpacesAroundPunctuation`, `FixUnneededSpaces`, `FixMissingOpenBracket`, `FixUnnecessaryLeadingDots`, `FixSpanishInvertedMarks`, `FixContinuationStyle`
+- **Dialogue & Lines:** `FixDialogsOnOneLine`, `FixDialogueHyphens`, `FixHyphensAddDash`, `FixHyphensRemoveDashSingleLine`, `FixDoubleDash`, `FixDoubleGreaterThan`, `Fix3PlusLines`, `FixLongLines` (tag-safe English/Persian `AutoBreakLine`), `FixShortLines`, `RemoveEmptyLinesAndCues`
+- **Casing & OCR:** `FixOcrCommonErrors`, `FixCasing`, `FixAloneLowercaseI`, `FixUppercaseIInsideWords`, `FixStartWithUppercaseLetterAfterParagraph`, `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`, `FixStartWithUppercaseLetterAfterColon`, `RemoveSpaceBetweenNumbers`
+- **Tags, SDH, RTL & Timing:** `FixUnbalancedTags`, `RemoveHearingImpaired`, `FixMusicNotation`, `FixPersianText`, `FixRtlBiDi`, `FixShortDisplayTimes`, `FixLongDisplayTimes`, `FixOverlappingTimecodes`, `FixShortGaps`, `MergeSameTimeCodes`, `TrimLines`, `FixDuplicateSpaces`
 
-Highlights include:
-- **Quotes & Punctuation:** `FixMisreadQuotes` (ported from `libse` — 45 positive/negative cases), `AddMissingQuotes`, `FixDoubleApostrophes`, `FixEllipses`, `FixUnneededPeriods`, `FixMissingPeriodsAtEndOfLine`, `FixSpacesAroundPunctuation`, `FixUnneededSpaces`, `FixMissingOpenBracket`, `FixUnnecessaryLeadingDots`, `FixSpanishInvertedMarks`, `FixContinuationStyle`
-- **Dialogue & Lines:** `FixDialogsOnOneLine`, `FixDialogueHyphens`, `FixHyphensAddDash`, `FixHyphensRemoveDashSingleLine`, `FixDoubleDash`, `FixDoubleGreaterThan`, `Fix3PlusLines`, `FixLongLines` (tag-safe linguistic English/Persian `AutoBreakLine`), `FixShortLines`, `RemoveEmptyLinesAndCues`
-- **Casing & OCR:** `FixOcrCommonErrors`, `FixCasing` (smart ALL-CAPS → sentence case preserving acronyms & `I`), `FixAloneLowercaseI`, `FixUppercaseIInsideWords`, `FixStartWithUppercaseLetterAfterParagraph`, `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`, `FixStartWithUppercaseLetterAfterColon`, `RemoveSpaceBetweenNumbers`
-- **Tags, SDH & Music:** `FixUnbalancedTags`, `RemoveHearingImpaired`, `FixMusicNotation`
-- **RTL / Persian:** `FixPersianText`, `FixRtlBiDi`
-- **Timing:** `FixShortDisplayTimes`, `FixLongDisplayTimes`, `FixOverlappingTimecodes`, `FixShortGaps`, `MergeSameTimeCodes`
-- **Whitespace:** `TrimLines`, `FixDuplicateSpaces`
+**Built-in QC profiles (`subcore::qc`):** `netflix-en`, `netflix-fa`, `bbc`, `ebu`.
 
 ---
 
-## Broadcast QC Profiles
-
-`subcore::qc` ships with ready-to-use profiles:
-- `netflix-en` — Netflix English timed-text rules
-- `netflix-fa` — Netflix Persian (RTL) rules
-- `bbc` — BBC Subtitle Guidelines
-- `ebu` — EBU Broadcast rules
-
----
-
-## `subtool` CLI Usage
+## Quick Start (`subtool` CLI & UI Server)
 
 ```sh
-# List all 28 registered codecs
+# List all 28 codecs
 subtool formats
 
 # Inspect detected format, confidence, encoding, script, and cue stats
 subtool info movie.srt
 
-# Convert between formats (text, XML, JSON, or binary EBU STL / PAC / Cavena 890 / SCC)
+# Convert between text, XML, JSON, and binary broadcast formats
 subtool convert movie.sub movie.srt --fps 23.976
 subtool convert en.srt out.stl --fps 25
-subtool convert en.srt out.pac --fps 25
-subtool convert en.srt out.890 --fps 25
 
-# Clean up common errors (with dry-run preview)
+# Clean common errors (dry-run preview or apply)
 subtool fix raw.srt clean.srt --dry-run
 subtool fix raw.fa.srt clean.fa.srt --rules persian,rtl-bidi --bidi rle --persian-digits
 
-# Run broadcast QC
-subtool qc clean.srt --profile netflix-en
+# Broadcast QC
 subtool qc clean.fa.srt --profile netflix-fa
 
-# Sync: shift, rational FPS conversion, or multi-point least-squares drift regression
-subtool sync movie.srt synced.srt --shift-ms 1250
-subtool sync movie.srt synced.srt --fps-from 25 --fps-to 23.976
+# Sync: shift, rational FPS conversion, or multi-point least-squares regression
 subtool sync movie.srt synced.srt \
   --point 00:01:00,000=00:01:02,500 \
   --point 01:00:00,000=01:00:05,200
 
-# Merge primary + secondary subtitles into bilingual output
+# Merge bilingual subtitles & tag-safe search/replace
 subtool merge-bilingual en.srt fa.srt dual.srt --color "#FFFF00"
-
-# Unicode-safe, tag-ignoring search & replace
 subtool replace movie.srt out.srt "old" "new" --whole-word
 
-# Native container subtitle listing & extraction (no FFmpeg required)
+# Native container subtitle listing & extraction (no FFmpeg)
 subtool tracks movie.mkv
 subtool extract movie.mkv out.srt --track 2
+
+# Start persistent JSON-RPC 2.0 server over stdin/stdout (for any UI)
+subtool serve
 ```
 
----
-
-## Library Example (Rust)
-
-```rust
-use subcore::fix::{FixOptions, FixRule, apply_fixes};
-use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
-use subcore::qc::{QcProfile, check_qc};
-use subcore::rtl::BidiMode;
-
-fn main() -> subcore::Result<()> {
-    let reg = FormatRegistry::with_builtins();
-    let mut report = reg.parse_file("input.fa.srt".as_ref(), &ParseOptions::default())?;
-
-    let fix_opts = FixOptions {
-        rules: FixRule::all_rules(),
-        bidi_mode: BidiMode::Rle,
-        persian_digits: false,
-        dry_run: false,
-        ..Default::default()
-    };
-    let fixes = apply_fixes(&mut report.subtitle, &fix_opts);
-    println!("Applied {} fixes", fixes.total_changes());
-
-    let qc = check_qc(&report.subtitle, &QcProfile::netflix_fa());
-    println!("QC issues: {}", qc.issues.len());
-
-    reg.save_file(&report.subtitle, "output.vtt".as_ref(), Some("vtt"), &SaveOptions::default())?;
-    Ok(())
-}
-```
+See [`docs/UI_INTEGRATION.md`](docs/UI_INTEGRATION.md) for complete Tauri, Electron, Python (`ctypes`), and C/C++ integration examples.
 
 ---
 
@@ -230,11 +188,11 @@ cargo build --release --workspace
 ```
 
 **Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
-- Strict Clippy (`-D warnings`): **0 errors, 0 warnings**
-- Tests: **65 passing** (56 in `subcore` + 9 in `subbitmap`) + doc tests
-- End-to-end `subtool` release CLI smoke tests across text, XML, JSON, and binary formats
+- Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 4 crates
+- Tests: **68 passing** (58 in `subcore` + 9 in `subbitmap` + 1 in `subffi`) + doc tests
+- End-to-end `subtool` release CLI & `subtool serve` smoke tests
 
-> **Windows note:** Running `cargo test` or linking native `.exe` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.
+> **Windows note:** Running `cargo test` or linking native `.exe`/`.dll` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.
 
 ---
 

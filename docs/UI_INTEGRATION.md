@@ -1,6 +1,6 @@
-# Connecting UIs to `subs-editor-core`
+# Connecting UIs to `SE-Core`
 
-`subs-editor-core` exposes **one unified zero-dependency protocol** across every UI technology:
+`SE-Core` exposes **one unified zero-dependency protocol** across every UI technology:
 
 | UI Stack | Recommended Bridge | Entry Point |
 |---|---|---|

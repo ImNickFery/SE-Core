@@ -1,18 +1,20 @@
 <div align="center" dir="rtl">
 
-# `subs-editor-core`
+# `SE-Core`
 
 **یک هستهٔ فوق‌دقیق، سریع و کاملاً بدون وابستگی خارجی برای پردازش زیرنویس به زبان Rust (Edition 2024).**
 
-طراحی‌شده با الهام از تجربیات چندین‌سالهٔ [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) و بازمهندسی‌شده از پایه برای زمان‌بندی دقیق عدد صحیح، ایمنی کامل حافظه، پشتیبانی بومی از فارسی/RTL و زبان‌های شرق آسیا (CJK)، و صفر وابستگی خارجی.
+طراحی‌شده با الهام از تجربیات چندین‌سالهٔ [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) و بازمهندسی‌شده از پایه برای زمان‌بندی دقیق عدد صحیح، ایمنی حافظه، پشتیبانی بومی از فارسی/RTL و زبان‌های شرق آسیا (CJK)، اتصال آماده به انواع UI و صفر وابستگی خارجی.
 
-[English](README.md) · [فارسی](README.fa.md)
+[English](README.md) · [فارسی](README.fa.md) · [راهنمای اتصال به UI](docs/UI_INTEGRATION.md) · [ریلیزهای آماده (۱۶ معماری)](https://github.com/ImNickFery/SE-Core/releases)
 
+[![CI](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ImNickFery/SE-Core?label=Release)](https://github.com/ImNickFery/SE-Core/releases)
 ![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
-![Unsafe](https://img.shields.io/badge/unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-65%20passing-brightgreen)
+![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
+![Tests](https://img.shields.io/badge/Tests-68%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -21,9 +23,9 @@
 
 <div dir="rtl">
 
-## چرا `subs-editor-core` از `libse` بهتر است؟
+## چرا `SE-Core`؟
 
-| ویژگی | Subtitle Edit (`libse`) | `subs-editor-core` |
+| ویژگی | Subtitle Edit (`libse`) | `SE-Core` |
 |---|---|---|
 | **دقت زمان‌بندی** | `double` میلی‌ثانیه (احتمال خطای ممیز شناور در تبدیل FPS) | عدد صحیح `i64` **میکروثانیه** (**۱۰۰۰× دقیق‌تر و صفر drift**) |
 | **نرخ فریم (FPS)** | اعشاری / اسمی | کسری دقیق (`num / den`) + **SMPTE Drop-Frame** (`29.97 DF`, `59.94 DF`) |
@@ -35,9 +37,10 @@
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (هر ۳ حالت Pop-On، Roll-Up، Paint-On) + دکودر **CEA-708 DTVCC** |
 | **زیرنویس تصویری (Bitmap)** | PGS / VobSub / DVBSub | کریت مستقل `subbitmap`: **Blu-ray PGS `.sup`** (Load+Save)، **DVD VobSub `.idx`/`.sub`** (Load+Save)، **DVBSub ETS 300 743** (2/4/8-bpp)، **خروجی BDN XML + PNG** |
 | **Fix Common Errors** | ۴۲ کلاس قانون | **۴۲ قانون با اولویت‌بندی کانونیکال و idempotent**، پیش‌نمایش **`dry-run`** و لاگ تغییرات **`FixChange`** |
-| **همگام‌سازی (Sync)** | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)**، اسنپ به تغییر پلان (`shot-change`) و پر کردن گپ‌های کوتاه |
+| **همگام‌سازی (Sync)** | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)**، اسنپ به تغییر پلان و پر کردن گپ‌های کوتاه |
+| **اتصال به UI** | .NET / WinForms / Avalonia | موتور **JSON-RPC 2.0 (`SessionHost` / `subtool serve`)**، لایهٔ **C ABI (`subffi` / `subcore.h`)** و **کلاینت TypeScript** — آماده برای Flutter، Tauri، Solid/React، Qt، C#، Python و WASM |
 | **تاریخچه (Undo / Redo)** | وابسته به UI | `HistoryStack` داخلی در هسته |
-| **اجرا و ایمنی** | .NET Runtime + ده‌ها پکیج | **`#![forbid(unsafe_code)]`** و **صفر وابستگی خارجی** — آماده برای CLI، GUI، WASM و FFI (Python / C) |
+| **اجرا و ایمنی** | .NET Runtime + ده‌ها پکیج | **`#![forbid(unsafe_code)]`** در هسته/بیت‌مپ/CLI و **صفر وابستگی خارجی** |
 
 ---
 
@@ -47,17 +50,34 @@
 
 ```mermaid
 flowchart LR
-    CLI["crates/subtool<br/>(ابزار خط فرمان)"] --> Core["crates/subcore<br/>(هستهٔ متنی، پخش، کانتینرها، QC، sync و fix)"]
+    CLI["crates/subtool<br/>(CLI و سرور JSON-RPC 2.0)"] --> Core["crates/subcore<br/>(هستهٔ متنی، پخش، کانتینرها، QC، sync، fix و bridge)"]
+    FFI["crates/subffi<br/>(C ABI cdylib/staticlib + subcore.h)"] --> Core
     BMP["crates/subbitmap<br/>(PGS، VobSub، DVBSub، خروجی BDN PNG)"] --> Core
+    TS["bindings/typescript<br/>(کلاینت تایپ‌شدهٔ JSON-RPC)"] -.-> CLI
+    TS -.-> FFI
 ```
 
 <div dir="rtl">
 
-| کریت | نقش |
+| بخش | نقش |
 |---|---|
-| [`crates/subcore`](crates/subcore) | هستهٔ اصلی: زمان‌بندی دقیق، AST متنی، ۲۱ انکودینگ (شامل ۵ CJK)، ۲۸ کدک زیرنویس، دکودر CEA-708، دماکسرهای MKV/MP4/TS، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، همگام‌سازی، جست‌وجو، عملیات دو‌زبانه/تقسیم/ادغام و Undo/Redo. |
-| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری: Blu-ray PGS (`.sup`)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، تبدیل BT.709 YCbCr ↔ RGBA، برش حاشیهٔ شفاف و binarization برای OCR. |
-| [`crates/subtool`](crates/subtool) | ابزار خط فرمان headless با الهام از `seconv`. |
+| [`crates/subcore`](crates/subcore) | هستهٔ اصلی (`#![forbid(unsafe_code)]`): زمان‌بندی دقیق، AST، ۲۱ انکودینگ (شامل ۵ CJK)، ۲۸ کدک، CEA-708، دماکسرهای MKV/MP4/TS، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، همگام‌سازی، جست‌وجو، Undo/Redo و `SessionHost` مبتنی بر JSON-RPC 2.0. |
+| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup`)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، BT.709 YCbCr ↔ RGBA، برش شفافیت و binarization برای OCR. |
+| [`crates/subffi`](crates/subffi) | کتابخانهٔ استاندارد **C ABI** (`cdylib` + `staticlib`) همراه با [`include/subcore.h`](crates/subffi/include/subcore.h) برای اتصال از C/C++/Qt، C#، Swift، Go، Dart/Flutter و Python. |
+| [`crates/subtool`](crates/subtool) | ابزار خط فرمان (`#![forbid(unsafe_code)]`) با الهام از `seconv` به همراه دستور `subtool serve` (سرور JSON-RPC 2.0 روی `stdin`/`stdout`). |
+| [`bindings/typescript`](bindings/typescript/subcore-client.ts) | کلاینت TypeScript بدون وابستگی (`SubcoreClient`) برای Tauri، Electron، SolidJS/React و WASM. |
+
+---
+
+## ریلیزهای آماده (۱۶ معماری)
+
+باینری‌های آماده (`subtool`، کتابخانهٔ اشتراکی/استاتیک `subffi`، هدر `subcore.h`، کلاینت TypeScript و `SHA256SUMS.txt`) در صفحهٔ [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases) منتشر می‌شوند:
+
+- **Linux (۵ تارگت):** `x86_64-unknown-linux-gnu`، `x86_64-unknown-linux-musl` (استاتیک کامل)، `aarch64-unknown-linux-gnu`، `armv7-unknown-linux-gnueabihf`، `riscv64gc-unknown-linux-gnu`
+- **Windows (۳ تارگت):** `x86_64-pc-windows-msvc`، `aarch64-pc-windows-msvc`، `i686-pc-windows-msvc`
+- **macOS (۲ تارگت):** `aarch64-apple-darwin` (Apple Silicon)، `x86_64-apple-darwin` (Intel)
+- **Android NDK API 21 (۴ تارگت):** `aarch64-linux-android` (`arm64-v8a`)، `armv7-linux-androideabi` (`armeabi-v7a`)، `x86_64-linux-android`، `i686-linux-android`
+- **WebAssembly (۲ تارگت):** `wasm32-wasip1` (`subtool.wasm`)، `wasm32-unknown-unknown` (`subffi.wasm`)
 
 ---
 
@@ -96,18 +116,10 @@ flowchart LR
 | | SubCore JSON (فرمت داخلی lossless با میکروثانیه و metadata) | `json` | `.subjson`, `.json` | زمانی |
 | | Plain Text | `plaintext` | `.txt` | زمانی |
 
-**دکودرها و ماژول‌های تکمیلی**
-- **CEA-708 DTVCC** (`subcore::cea708`): استخراج `service_block`، پنجره‌ها (`DF0..7`, `CW`, `DSW`, `HDW`, `TGW`, `DLW`, `CLW`, `RST`)، `SPA` (ایتالیک و زیرخط)، `CR` و کاراکترهای `G0`/`G1` (`0x7F` = `♪`).
-- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`):
-  - **Matroska / WebM**: ترک‌های `S_TEXT/UTF8`، `S_TEXT/ASS`، `S_TEXT/SSA`، `S_TEXT/WEBVTT` همراه با `CodecPrivate`
-  - **MP4 / M4V / MOV**: ترک‌های `tx3g`
-  - **MPEG-2 TS (188) و BDAV M2TS (192)**: کشف ترک از `PAT → PMT`، بازسازی `PES` با برش دقیق `PES_packet_length` و `PTS` ۳۳ بیتی 90kHz
-  - **Chapters**: پشتیبانی از `OGM`، `Matroska XML`، `YouTube` و تبدیل به `Subtitle`
-- **زیرنویس‌های تصویری** (`subbitmap`):
-  - **Blu-ray PGS (`.sup`)**: Load و Save کامل (`PCS`, `WDS`, `PDS`, `ODS` چندبخشی، `END`)
-  - **DVD VobSub (`.idx`/`.sub`)**: Load و Save فایل `.idx` (`rrggbb` و `aarrggbb`)، دماکسر PS و کدک 2-bpp interlaced RLE
-  - **DVB Subtitles (ETS 300 743)**: پارسر ایمن `PES` (`parse_dvbsub_pes`) و دکودر سگمنت‌های `DDS`/`PCS`/`RCS`/`CDS`/`ODS` (2/4/8-bpp RLE)
-  - **خروجی BDN XML + PNG**: تابع `export_pgs_to_bdn` با انکودر PNG داخلی بدون وابستگی (stored DEFLATE + CRC32 + Adler-32)
+**دکودرها و دماکسرهای تکمیلی**
+- **CEA-708 DTVCC** (`subcore::cea708`): استخراج `service_block`، پنجره‌ها، `SPA` (ایتالیک و زیرخط)، `CR` و کاراکترهای `G0`/`G1` (`0x7F` = `♪`).
+- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`)، MP4/MOV (`tx3g`)، MPEG-2 TS (188) و M2TS (192) (`PAT → PMT`, بازسازی `PES`, `PTS` ۳۳ بیتی 90kHz) و Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **زیرنویس‌های تصویری** (`subbitmap`): Blu-ray PGS (`.sup`)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743، 2/4/8-bpp RLE + برش ایمن `PES`) و خروجی BDN XML + PNG بدون وابستگی.
 
 ---
 
@@ -115,119 +127,64 @@ flowchart LR
 
 - **یونیکد:** UTF-8، UTF-8 BOM، UTF-16 LE / BE (**با و بدون BOM**)، UTF-32 LE / BE
 - **تک‌بایتی کلاسیک:** Windows-1256 (فارسی / عربی با سازگاری `ی → 0xED`)، Windows-1252، Windows-1250، Windows-1251، Windows-1253، Windows-1254، Windows-1255 (عبری)، KOI8-R، ISO-8859-2، ISO-8859-1
-- **شرق آسیا (جداول رسمی دوطرفه و جست‌وجوی `O(log N)`):**
-  - `Shift_JIS` / CP932 (شامل کاتاکانای نیم‌عرض)
-  - `EUC-JP`
-  - `GBK` / CP936 (ابرمجموعهٔ GB2312)
-  - `Big5` / CP950
-  - `EUC-KR` / CP949
-
-تشخیص خودکار با اعتبارسنجی سخت‌گیرانهٔ توالی چندبایتی و محافظت در برابر تشخیص اشتباه بین ژاپنی، کره‌ای، چینی و فارسی `Windows-1256` کار می‌کند.
+- **شرق آسیا (جداول رسمی دوطرفه، `O(log N)`):** `Shift_JIS` / CP932، `EUC-JP`، `GBK` / CP936 (ابرمجموعهٔ GB2312)، `Big5` / CP950، `EUC-KR` / CP949
 
 ---
 
-## موتور `FixCommonErrors` (۴۲ قانون)
+## موتور `FixCommonErrors` (۴۲ قانون) و کنترل کیفیت (QC)
 
-تمام قوانین در `subcore::fix::FixRule` با **اولویت‌بندی کانونیکال** اجرا می‌شوند تا در یک پاس کاملاً idempotent باشند، و حالت `dry_run: true` لیست کامل تغییرات پیشنهادی (`FixChange`) را بدون دست‌زدن به ورودی برمی‌گرداند.
-
-- **نقل‌قول و نگارش:** `FixMisreadQuotes` (پورت‌شده از `libse` با ۴۵ حالت مثبت/منفی)، `AddMissingQuotes`، `FixDoubleApostrophes`، `FixEllipses`، `FixUnneededPeriods`، `FixMissingPeriodsAtEndOfLine`، `FixSpacesAroundPunctuation`، `FixUnneededSpaces`، `FixMissingOpenBracket`، `FixUnnecessaryLeadingDots`، `FixSpanishInvertedMarks`، `FixContinuationStyle`
+تمام قوانین در `subcore::fix::FixRule` با **اولویت‌بندی کانونیکال** (idempotent در یک پاس) اجرا می‌شوند و حالت `dry_run: true` لیست دقیق تغییرات (`FixChange`) را برمی‌گرداند:
+- **نقل‌قول و نگارش:** `FixMisreadQuotes`، `AddMissingQuotes`، `FixDoubleApostrophes`، `FixEllipses`، `FixUnneededPeriods`، `FixMissingPeriodsAtEndOfLine`، `FixSpacesAroundPunctuation`، `FixUnneededSpaces`، `FixMissingOpenBracket`، `FixUnnecessaryLeadingDots`، `FixSpanishInvertedMarks`، `FixContinuationStyle`
 - **دیالوگ و خطوط:** `FixDialogsOnOneLine`، `FixDialogueHyphens`، `FixHyphensAddDash`، `FixHyphensRemoveDashSingleLine`، `FixDoubleDash`، `FixDoubleGreaterThan`، `Fix3PlusLines`، `FixLongLines` (`AutoBreakLine` هوشمند انگلیسی و فارسی و ایمن در برابر تگ)، `FixShortLines`، `RemoveEmptyLinesAndCues`
-- **حروف بزرگ/کوچک و OCR:** `FixOcrCommonErrors`، `FixCasing` (تبدیل ALL-CAPS تصادفی با حفظ acronymها و `I`)، `FixAloneLowercaseI`، `FixUppercaseIInsideWords`، `FixStartWithUppercaseLetterAfterParagraph`، `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`، `FixStartWithUppercaseLetterAfterColon`، `RemoveSpaceBetweenNumbers`
-- **تگ‌ها، SDH و موسیقی:** `FixUnbalancedTags`، `RemoveHearingImpaired`، `FixMusicNotation`
-- **فارسی / RTL:** `FixPersianText`، `FixRtlBiDi`
-- **زمان‌بندی و فضاهای خالی:** `FixShortDisplayTimes`، `FixLongDisplayTimes`، `FixOverlappingTimecodes`، `FixShortGaps`، `MergeSameTimeCodes`، `TrimLines`، `FixDuplicateSpaces`
+- **حروف بزرگ/کوچک و OCR:** `FixOcrCommonErrors`، `FixCasing`، `FixAloneLowercaseI`، `FixUppercaseIInsideWords`، `FixStartWithUppercaseLetterAfterParagraph`، `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`، `FixStartWithUppercaseLetterAfterColon`، `RemoveSpaceBetweenNumbers`
+- **تگ‌ها، SDH، فارسی/RTL و زمان‌بندی:** `FixUnbalancedTags`، `RemoveHearingImpaired`، `FixMusicNotation`، `FixPersianText`، `FixRtlBiDi`، `FixShortDisplayTimes`، `FixLongDisplayTimes`، `FixOverlappingTimecodes`، `FixShortGaps`، `MergeSameTimeCodes`، `TrimLines`، `FixDuplicateSpaces`
+
+**پروفایل‌های QC آماده (`subcore::qc`):** `netflix-en`، `netflix-fa`، `bbc`، `ebu`.
 
 ---
 
-## پروفایل‌های QC پخش
-
-- `netflix-en` — استاندارد زیرنویس انگلیسی Netflix
-- `netflix-fa` — استاندارد زیرنویس فارسی (RTL) Netflix
-- `bbc` — راهنمای زیرنویس BBC
-- `ebu` — استاندارد پخش EBU
-
----
-
-## راهنمای استفاده از `subtool`
+## شروع سریع (`subtool` و سرور UI)
 
 </div>
 
 ```sh
-# نمایش فهرست کامل ۲۸ کدک ثبت‌شده
+# نمایش فهرست ۲۸ کدک ثبت‌شده
 subtool formats
 
-# نمایش فرمت تشخیص‌داده‌شده، میزان اطمینان، انکودینگ، اسکریپت و آمار خطوط
+# نمایش فرمت، میزان اطمینان، انکودینگ، اسکریپت و آمار خطوط
 subtool info movie.srt
 
-# تبدیل فرمت (متنی، XML، JSON یا باینری EBU STL / PAC / Cavena 890 / SCC)
+# تبدیل بین فرمت‌های متنی، XML، JSON و باینری پخش
 subtool convert movie.sub movie.srt --fps 23.976
 subtool convert en.srt out.stl --fps 25
-subtool convert en.srt out.pac --fps 25
-subtool convert en.srt out.890 --fps 25
 
-# اصلاح خطاهای رایج (پیش‌نمایش dry-run و اجرای واقعی)
+# اصلاح خطاهای رایج (پیش‌نمایش dry-run یا اجرای واقعی)
 subtool fix raw.srt clean.srt --dry-run
 subtool fix raw.fa.srt clean.fa.srt --rules persian,rtl-bidi --bidi rle --persian-digits
 
 # کنترل کیفیت پخش (QC)
-subtool qc clean.srt --profile netflix-en
 subtool qc clean.fa.srt --profile netflix-fa
 
 # همگام‌سازی: جابه‌جایی، تبدیل کسری FPS و رگرسیون خطی چندنقطه‌ای
-subtool sync movie.srt synced.srt --shift-ms 1250
-subtool sync movie.srt synced.srt --fps-from 25 --fps-to 23.976
 subtool sync movie.srt synced.srt \
   --point 00:01:00,000=00:01:02,500 \
   --point 01:00:00,000=01:00:05,200
 
-# ادغام دو زیرنویس برای ساخت خروجی دوزبانه
+# ادغام دوزبانه و جست‌وجو/جایگزینی ایمن در برابر تگ
 subtool merge-bilingual en.srt fa.srt dual.srt --color "#FFFF00"
-
-# جست‌وجو و جایگزینی یونیکد-محور با نادیده گرفتن تگ‌ها
 subtool replace movie.srt out.srt "old" "new" --whole-word
 
 # فهرست و استخراج بومی زیرنویس از کانتینر (بدون FFmpeg)
 subtool tracks movie.mkv
 subtool extract movie.mkv out.srt --track 2
+
+# اجرای سرور دائمی JSON-RPC 2.0 روی stdin/stdout (برای اتصال هر نوع UI)
+subtool serve
 ```
 
 <div dir="rtl">
 
----
-
-## نمونه استفاده به‌عنوان کتابخانه در Rust
-
-</div>
-
-```rust
-use subcore::fix::{FixOptions, FixRule, apply_fixes};
-use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
-use subcore::qc::{QcProfile, check_qc};
-use subcore::rtl::BidiMode;
-
-fn main() -> subcore::Result<()> {
-    let reg = FormatRegistry::with_builtins();
-    let mut report = reg.parse_file("input.fa.srt".as_ref(), &ParseOptions::default())?;
-
-    let fix_opts = FixOptions {
-        rules: FixRule::all_rules(),
-        bidi_mode: BidiMode::Rle,
-        persian_digits: false,
-        dry_run: false,
-        ..Default::default()
-    };
-    let fixes = apply_fixes(&mut report.subtitle, &fix_opts);
-    println!("تعداد اصلاحات: {}", fixes.total_changes());
-
-    let qc = check_qc(&report.subtitle, &QcProfile::netflix_fa());
-    println!("موارد QC: {}", qc.issues.len());
-
-    reg.save_file(&report.subtitle, "output.vtt".as_ref(), Some("vtt"), &SaveOptions::default())?;
-    Ok(())
-}
-```
-
-<div dir="rtl">
+برای نمونه کدهای کامل اتصال به **Tauri، Electron، Python (`ctypes`) و C/C++** فایل [`docs/UI_INTEGRATION.md`](docs/UI_INTEGRATION.md) را ببینید.
 
 ---
 
@@ -245,11 +202,11 @@ cargo build --release --workspace
 <div dir="rtl">
 
 **وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
-- **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار
-- **تست‌ها:** **۶۵ تست موفق** (۵۶ تست در `subcore` + ۹ تست در `subbitmap`) + doc-testها
-- **Release build و smoke testهای کامل `subtool`** روی فرمت‌های متنی، XML، JSON و باینری
+- **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
+- **تست‌ها:** **۶۸ تست موفق** (۵۸ تست در `subcore` + ۹ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+- **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
-> **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) در Visual Studio Installer دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.
+> **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.
 
 ---
 
