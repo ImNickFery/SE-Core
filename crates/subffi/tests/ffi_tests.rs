@@ -13,7 +13,7 @@ fn ffi_version_stateless_session_and_convert_roundtrip() {
     assert!(!ver_ptr.is_null());
     // SAFETY: `subcore_version` returns a static NUL-terminated UTF-8 string.
     let ver = unsafe { CStr::from_ptr(ver_ptr) }.to_str().unwrap();
-    assert_eq!(ver, "0.1.0");
+    assert_eq!(ver, env!("CARGO_PKG_VERSION"));
 
     // Stateless RPC
     let req = CString::new(r#"{"jsonrpc":"2.0","id":1,"method":"engine.info"}"#).unwrap();

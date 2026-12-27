@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-68%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-73%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -189,7 +189,7 @@ cargo build --release --workspace
 
 **Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
 - Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 4 crates
-- Tests: **68 passing** (58 in `subcore` + 9 in `subbitmap` + 1 in `subffi`) + doc tests
+- Tests: **73 passing** (61 in `subcore` + 11 in `subbitmap` + 1 in `subffi`) + doc tests
 - End-to-end `subtool` release CLI & `subtool serve` smoke tests
 
 > **Windows note:** Running `cargo test` or linking native `.exe`/`.dll` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.

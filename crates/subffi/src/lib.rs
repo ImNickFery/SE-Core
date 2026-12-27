@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use subcore::bridge::{ENGINE_VERSION, SessionHost, handle_stateless_json};
 use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
@@ -131,8 +132,13 @@ pub unsafe extern "C" fn subcore_session_rpc(
     };
     // SAFETY: Caller guarantees `session` is live and exclusively accessed.
     let sess = unsafe { &mut *session };
-    let resp = sess.host.handle_json(req);
-    to_owned_cstr(&resp)
+    match catch_unwind(AssertUnwindSafe(|| sess.host.handle_json(req))) {
+        Ok(resp) => to_owned_cstr(&resp),
+        Err(_) => {
+            set_last_error("internal panic in subcore_session_rpc");
+            ptr::null_mut()
+        }
+    }
 }
 
 /// Executes a stateless one-shot JSON-RPC 2.0 request (no session required).
@@ -151,7 +157,13 @@ pub unsafe extern "C" fn subcore_rpc_stateless(req_json: *const c_char) -> *mut 
             return ptr::null_mut();
         }
     };
-    to_owned_cstr(&handle_stateless_json(req))
+    match catch_unwind(AssertUnwindSafe(|| handle_stateless_json(req))) {
+        Ok(resp) => to_owned_cstr(&resp),
+        Err(_) => {
+            set_last_error("internal panic in subcore_rpc_stateless");
+            ptr::null_mut()
+        }
+    }
 }
 
 /// Convenience helper: auto-detects `input` text and converts it to `target_format` (e.g. `"vtt"`, `"ass"`).
@@ -177,54 +189,48 @@ pub unsafe extern "C" fn subcore_convert_text(
         }
     };
 
-    let fps = if fps_num > 0 && fps_den > 0 {
-        match FrameRate::new(fps_num, fps_den, false) {
-            Ok(f) => Some(f),
-            Err(e) => {
-                set_last_error(e.to_string());
-                return ptr::null_mut();
-            }
-        }
-    } else {
-        None
-    };
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let fps = if fps_num > 0 && fps_den > 0 {
+            Some(FrameRate::new(fps_num, fps_den, false).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
 
-    let reg = FormatRegistry::with_builtins();
-    let rep = match reg.parse_bytes(
-        src.as_bytes(),
-        &ParseOptions {
-            frame_rate: fps,
-            ..Default::default()
-        },
-    ) {
-        Ok(r) => r,
-        Err(e) => {
-            set_last_error(e.to_string());
-            return ptr::null_mut();
-        }
-    };
+        let reg = FormatRegistry::with_builtins();
+        let rep = reg
+            .parse_bytes(
+                src.as_bytes(),
+                &ParseOptions {
+                    frame_rate: fps,
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| e.to_string())?;
 
-    let bytes = match reg.save_bytes(
-        &rep.subtitle,
-        fmt_id,
-        &SaveOptions {
-            frame_rate: fps,
-            ..Default::default()
-        },
-    ) {
-        Ok(b) => b,
-        Err(e) => {
-            set_last_error(e.to_string());
-            return ptr::null_mut();
-        }
-    };
+        let bytes = reg
+            .save_bytes(
+                &rep.subtitle,
+                fmt_id,
+                &SaveOptions {
+                    frame_rate: fps,
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| e.to_string())?;
 
-    match String::from_utf8(bytes) {
-        Ok(text) => to_owned_cstr(&text),
+        String::from_utf8(bytes).map_err(|_| {
+            format!("subcore {ENGINE_VERSION}: binary output cannot be returned as UTF-8 C string")
+        })
+    }));
+
+    match result {
+        Ok(Ok(text)) => to_owned_cstr(&text),
+        Ok(Err(msg)) => {
+            set_last_error(msg);
+            ptr::null_mut()
+        }
         Err(_) => {
-            set_last_error(format!(
-                "subcore {ENGINE_VERSION}: binary output cannot be returned as UTF-8 C string"
-            ));
+            set_last_error("internal panic in subcore_convert_text");
             ptr::null_mut()
         }
     }

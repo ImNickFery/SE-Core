@@ -48,7 +48,7 @@ fn main() -> ExitCode {
 fn print_help() {
     println!(
         "\
-subtool 0.1.0 — ultra-fast Rust subtitle engine CLI (powered by subcore)
+subtool {} — ultra-fast Rust subtitle engine CLI (powered by subcore)
 
 USAGE:
   subtool formats
@@ -61,7 +61,8 @@ USAGE:
   subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]
   subtool tracks <video.mkv|video.mp4>
   subtool extract <video.mkv|video.mp4> <output> [--track N]
-  subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout"
+  subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
+        env!("CARGO_PKG_VERSION")
     );
 }
 

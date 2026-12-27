@@ -209,10 +209,11 @@ impl RichText {
                 continue;
             }
             let st = &span.style;
-            if let Some(c) = st.color {
-                out.push_str(&format!("<font color=\"{}\">", c.to_hex_rgb()));
-            } else if st.font_name.is_some() || st.font_size.is_some() {
+            if st.color.is_some() || st.font_name.is_some() || st.font_size.is_some() {
                 out.push_str("<font");
+                if let Some(c) = st.color {
+                    out.push_str(&format!(" color=\"{}\"", c.to_hex_rgb()));
+                }
                 if let Some(fnm) = &st.font_name {
                     out.push_str(&format!(" face=\"{fnm}\""));
                 }
@@ -405,7 +406,9 @@ fn apply_ass_override(tag: &str, style: &mut TextStyle, rt: &mut RichText) {
             {
                 rt.position = Some((x.round() as i32, y.round() as i32));
             }
-        } else if let Some(rest) = c.strip_prefix("1c").or_else(|| c.strip_prefix('c')) {
+        } else if let Some(rest) = c.strip_prefix("1c").or_else(|| c.strip_prefix('c'))
+            && (rest.is_empty() || rest.starts_with('&'))
+        {
             if rest.is_empty() {
                 style.color = None;
             } else {
@@ -417,8 +420,14 @@ fn apply_ass_override(tag: &str, style: &mut TextStyle, rt: &mut RichText) {
             } else {
                 Some(rest.to_string())
             };
-        } else if let Some(rest) = c.strip_prefix("fs") {
-            style.font_size = rest.parse::<i32>().ok();
+        } else if let Some(rest) = c.strip_prefix("fs")
+            && (rest.is_empty() || rest.as_bytes()[0].is_ascii_digit())
+        {
+            style.font_size = if rest.is_empty() {
+                None
+            } else {
+                rest.parse::<i32>().ok()
+            };
         }
     }
 }

@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-68%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-73%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -203,7 +203,7 @@ cargo build --release --workspace
 
 **وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
 - **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
-- **تست‌ها:** **۶۸ تست موفق** (۵۸ تست در `subcore` + ۹ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+- **تست‌ها:** **۷۳ تست موفق** (۶۱ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
 - **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
 > **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.
