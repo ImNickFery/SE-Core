@@ -105,7 +105,7 @@ fn audit_v011_formats_cea708_and_containers_fixes() {
     // 1. Whisper JSON `\uXXXX` escapes (e.g. Persian "سلام")
     let whisper = r#"{"segments":[{"start":0.0,"end":2.0,"text":"\u0633\u0644\u0627\u0645 \uD83D\uDE00"}]}"#;
     let wrep = reg.parse_bytes(whisper.as_bytes(), &ParseOptions::default()).unwrap();
-    assert_eq!(wrep.format_id, "whisper");
+    assert_eq!(wrep.format_id, "whisper-json");
     assert_eq!(wrep.subtitle.cues[0].text, "سلام 😀");
 
     // 2. WebVTT blank separator lines containing spaces/tabs
