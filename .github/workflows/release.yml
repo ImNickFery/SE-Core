@@ -16,7 +16,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_VERSION: "1.100.1"
+  RUST_VERSION: "1.101.0"
 
 jobs:
   build:
@@ -270,7 +270,7 @@ jobs:
           NOTES=$(cat <<'EOF'
           ## `subs-editor-core` Prebuilt Binaries (16 Targets)
 
-          Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust 1.100.1).
+          Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust 1.101.0).
 
           ### Supported Targets
           - **Linux:** `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`, `riscv64gc-unknown-linux-gnu`

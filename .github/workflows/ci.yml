@@ -1,4 +1,4 @@
-name: CI (Ubuntu 26.04 + Rust 1.100.1)
+name: CI (Ubuntu 26.04 + Rust 1.101.0)
 
 on:
   push:
@@ -22,10 +22,10 @@ jobs:
       - name: Show Ubuntu version
         run: lsb_release -a
 
-      - name: Install Rust 1.100.1
+      - name: Install Rust 1.101.0
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
-          rustup default 1.100.1
+          rustup toolchain install 1.101.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.101.0
           rustc --version
           cargo --version
 

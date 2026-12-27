@@ -8,7 +8,7 @@
 
 [English](README.md) · [فارسی](README.fa.md)
 
-![Rust](https://img.shields.io/badge/Rust-1.100.1-orange?logo=rust)
+![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Unsafe](https://img.shields.io/badge/unsafe-forbidden-success)
@@ -244,7 +244,7 @@ cargo build --release --workspace
 
 <div dir="rtl">
 
-**وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.100.1):**
+**وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
 - **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار
 - **تست‌ها:** **۶۵ تست موفق** (۵۶ تست در `subcore` + ۹ تست در `subbitmap`) + doc-testها
 - **Release build و smoke testهای کامل `subtool`** روی فرمت‌های متنی، XML، JSON و باینری

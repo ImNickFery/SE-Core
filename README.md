@@ -8,7 +8,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 
 [English](README.md) · [فارسی](README.fa.md)
 
-![Rust](https://img.shields.io/badge/Rust-1.100.1-orange?logo=rust)
+![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Unsafe](https://img.shields.io/badge/unsafe-forbidden-success)
@@ -229,7 +229,7 @@ cargo test --workspace --doc
 cargo build --release --workspace
 ```
 
-**Verified CI (Ubuntu 26.04 + Rust 1.100.1):**
+**Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
 - Strict Clippy (`-D warnings`): **0 errors, 0 warnings**
 - Tests: **65 passing** (56 in `subcore` + 9 in `subbitmap`) + doc tests
 - End-to-end `subtool` release CLI smoke tests across text, XML, JSON, and binary formats
