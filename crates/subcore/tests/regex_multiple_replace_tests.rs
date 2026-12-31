@@ -153,7 +153,7 @@ fn pikevm_is_redos_proof_and_terminates_on_zero_width_loops() {
     // Classic catastrophic-backtracking patterns that hang PCRE/.NET on 35+ chars
     let evil_input = format!("{}!", "a".repeat(80));
     let start = Instant::now();
-    for pat in [r"(a+)+b", r"(a|aa)+b", r"([a-zA-Z]+)*$", r"(a+)*b"] {
+    for pat in [r"(a+)+b", r"(a|aa)+b", r"^([a-zA-Z]+)*$", r"(a+)*b"] {
         let rx = Regex::new(pat).unwrap();
         assert!(!rx.is_match(&evil_input), "unexpected match for {pat}");
     }
@@ -352,7 +352,7 @@ fn regex_error_handling_and_json_rpc_bridge() {
 
     let mut host = SessionHost::new();
     let open = host.handle_json(
-        r#"{"jsonrpc":"2.0","id":1,"method":"doc.open_text","params":{"text":"1\n00:00:01,000 --> 00:00:03,000\nUm, hello   world!\n"}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"doc.open_text","params":{"text":"1\n00:00:01,000 --> 00:00:03,000\nUm, hello… world!\n"}}"#,
     );
     assert!(open.contains("\"doc_id\":1"), "open={open}");
 
@@ -380,13 +380,13 @@ fn regex_error_handling_and_json_rpc_bridge() {
     assert!(apply.contains("\"cues_changed\":1"), "apply={apply}");
 
     let got = host.handle_json(r#"{"jsonrpc":"2.0","id":6,"method":"doc.get","params":{"doc_id":1}}"#);
-    assert!(got.contains("Hello world!"), "got={got}");
+    assert!(got.contains("Hello... world!"), "got={got}");
 
     // Undo restores pre-multiple-replace text
     let undo = host.handle_json(r#"{"jsonrpc":"2.0","id":7,"method":"doc.undo","params":{"doc_id":1}}"#);
     assert!(undo.contains("\"applied\":true"), "undo={undo}");
     let got2 = host.handle_json(r#"{"jsonrpc":"2.0","id":8,"method":"doc.get","params":{"doc_id":1}}"#);
-    assert!(got2.contains("Hello   world!"), "got2={got2}");
+    assert!(got2.contains("Hello… world!"), "got2={got2}");
 
     // Invalid regex in replace.multiple returns RPC error and does not mutate doc
     let bad = host.handle_json(

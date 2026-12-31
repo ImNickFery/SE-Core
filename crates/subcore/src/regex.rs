@@ -1424,7 +1424,10 @@ fn pikevm_find(
         }
 
         if clist.is_empty() {
-            break;
+            if best_match.is_some() {
+                break;
+            }
+            continue;
         }
 
         nlist.clear();
