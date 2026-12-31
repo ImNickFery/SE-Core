@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-80%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-90%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -55,8 +55,8 @@ flowchart LR
 
 | Component | Purpose |
 |---|---|
-| [`crates/subcore`](crates/subcore) | Core engine (`#![forbid(unsafe_code)]`): exact timing, AST, 21 encodings (incl. 5 CJK), 28 subtitle codecs, CEA-708, MKV/MP4/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, sync, search, ops, undo/redo, and JSON-RPC 2.0 `SessionHost`. |
-| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup`), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
+| [`crates/subcore`](crates/subcore) | Core engine (`#![forbid(unsafe_code)]`): exact timing, AST, 21 encodings (incl. 5 CJK), 30 subtitle codecs, CEA-708, MKV/MP4(elst+DASH)/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, dictionaries & smart casing, roll-up/short-line merge, translation/dual-sub pipeline, WAV waveform/VAD, sync, search, undo/redo, and JSON-RPC 2.0 `SessionHost`. |
+| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup` + PTS grid frame-rate detector), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
 | [`crates/subffi`](crates/subffi) | Stable **C ABI** (`cdylib` + `staticlib`) with [`include/subcore.h`](crates/subffi/include/subcore.h) for C/C++/Qt, C#, Swift, Go, Dart/Flutter, and Python (`ctypes`/`cffi`). |
 | [`crates/subtool`](crates/subtool) | Headless CLI (`#![forbid(unsafe_code)]`) inspired by `seconv`, plus `subtool serve` (newline-delimited JSON-RPC 2.0 over `stdin`/`stdout`). |
 | [`bindings/typescript`](bindings/typescript/subcore-client.ts) | Zero-dependency typed TypeScript client (`SubcoreClient`) for Tauri, Electron, SolidJS/React, and WASM. |
@@ -75,7 +75,7 @@ Download ready-to-use binaries (`subtool`, `libsubffi` shared/static, `subcore.h
 
 ---
 
-## Supported Subtitle Formats (28 Codecs)
+## Supported Subtitle Formats (30 Codecs)
 
 All codecs implement `SubtitleFormat` in `subcore::formats` with load, save, and confidence-based auto-detection.
 
@@ -92,7 +92,9 @@ All codecs implement `SubtitleFormat` in `subcore::formats` with load, save, and
 | | Whisper / AWS Transcribe JSON | `whisper` | `.whisper` | time-based |
 | | TTML / DFXP | `ttml` | `.ttml`, `.dfxp`, `.xml` | time-based |
 | | EBU-TT-D / IMSC 1.1 (auto RTL) | `ebu-tt-d` | `.ebuttd` | time-based |
+| | Apple iTunes Timed Text (SMPTE + top/bottom regions) | `itt` | `.itt` | frame-based |
 | **Broadcast & Cinema** | EBU STL (Tech 3264, `GSI` + `TTI` + extension chaining) | `ebu-stl` | `.stl` | binary |
+| | DaVinci Resolve Marker EDL | `davinci-edl` | `.edl` | frame-based |
 | | Scenarist Closed Caption (CEA-608: Pop-On, Roll-Up, Paint-On) | `scc` | `.scc` | time-based |
 | | Screen Electronics PAC | `pac` | `.pac` | binary |
 | | Cavena 890 (128-byte header + records) | `cavena890` | `.890` | binary |
@@ -112,8 +114,8 @@ All codecs implement `SubtitleFormat` in `subcore::formats` with load, save, and
 
 **Additional decoders & demuxers**
 - **CEA-708 DTVCC** (`subcore::cea708`): service-block extraction, windows (`DF0..7`, `CW`, `DSW`, `HDW`, `TGW`, `DLW`, `CLW`, `RST`), `SPA` italic/underline, `CR`, `G0`/`G1` (`0x7F` → `♪`).
-- **Containers (zero FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`), MP4/MOV (`tx3g`), MPEG-2 TS (188) & BDAV M2TS (192) (`PAT → PMT`, PES reassembly, 33-bit 90 kHz PTS), and Chapters (`OGM`, `Matroska XML`, `YouTube`).
-- **Bitmap codecs** (`subbitmap`): Blu-ray PGS (`.sup`) load/save, DVD VobSub (`.idx`/`.sub`) load/save, DVB Subtitles (ETS 300 743, 2/4/8-bpp RLE + safe PES clamping), and BDN XML + zero-dependency PNG export.
+- **Containers (zero FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`), MP4/MOV (`tx3g`/`wvtt`/`stpp`, `elst` edit lists, QuickTime language guard, track names & **fragmented DASH `moof`/`trun`**), MPEG-2 TS (188) & BDAV M2TS (192) (`PAT → PMT`, PES reassembly, 33-bit 90 kHz PTS), and Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **Bitmap codecs** (`subbitmap`): Blu-ray PGS (`.sup`) load/save + **90 kHz PTS grid frame-rate detector**, DVD VobSub (`.idx`/`.sub`) load/save, DVB Subtitles (ETS 300 743, 2/4/8-bpp RLE + safe PES clamping), and BDN XML + zero-dependency PNG export.
 
 ---
 
@@ -140,7 +142,10 @@ Every rule in `subcore::fix::FixRule` has a canonical execution priority (single
 - **Language Auto-Detection (`subcore::language`):** 22-language statistical/script detector, filename language extraction (`Movie.fa.forced.srt`), and ISO-639-1 ↔ ISO-639-2 lookup
 - **Formatting, Actors & Diff (`subcore::formatting`):** granular `RemoveFormattingFlags` (preserves `{\pos}` unless `All`), `convert_colors_to_dialog`, `convert_actors` (`[Joe]` / `(Joe)` / `JOHN:` / `cue.actor`), and `diff_subtitles`
 - **Rich Converters (`subcore::converter`):** `webvtt_to_assa` (`STYLE ::cue(...)` CSS rules + `<c.class>` + positioning → ASS)
-- **Media Hashing (`subcore::hash`):** streaming OpenSubtitles 64-bit `MovieHasher` and 32-bit `MurmurHash3`
+- **Media Hashing & Audio/Scene Analysis (`subcore::hash`, `subcore::media`):** streaming OpenSubtitles 64-bit `MovieHasher`, `MurmurHash3`, pure-Rust WAV (`8/16/24/32-bit` PCM & float) waveform peak generator, adaptive energy **VAD speech region detection** & cue-to-speech snapping, and `.shotchanges` / FFmpeg `showinfo`/`scdet` parser
+- **Dictionaries, Casing & Dialogue (`subcore::dictionaries`):** `NameList` (Subtitle Edit XML import/export + multi-word matching), `AbbreviationList`, `NoBreakAfterList`, tag-safe `change_casing` (5 modes), and 4 `DialogueStyle` dash/space normalizers
+- **Roll-Up, Short-Line Merge & Plain-Text Import (`subcore::merge`):** live roll-up caption re-chunker (`merge_roll_up_captions`), duplicate/incremental merger, Unicode-aware `merge_short_lines`, and CPS-timed `import_plain_text`
+- **Translation & Dual-Subtitle Pipeline (`subcore::translate`):** tag-safe `protect_tags`/`restore_tags` placeholders & API batching, `merge_dual_subtitles` (Top+Bottom / Stacked / Interleaved), side-by-side `pair_subtitles`, `split_subtitle`, and `append_subtitles`
 - **Editing Tools (`subcore::tools`):** `sort_cues` (9 sort keys), `fix_duration_limits`, `unbreak_lines`, granular `remove_text_for_hi`, `split_long_lines`, `move_word_up`/`down`, `resample_ass_resolution`, `beautify_timecodes`
 
 ---
@@ -148,7 +153,7 @@ Every rule in `subcore::fix::FixRule` has a canonical execution priority (single
 ## Quick Start (`subtool` CLI & UI Server)
 
 ```sh
-# List all 28 codecs
+# List all 30 codecs
 subtool formats
 
 # Inspect detected format, confidence, encoding, script, and cue stats

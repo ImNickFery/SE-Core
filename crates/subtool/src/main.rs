@@ -37,6 +37,13 @@ fn main() -> ExitCode {
         "movie-hash" => cmd_movie_hash(&args[1..]),
         "strip-formatting" => cmd_strip_formatting(&reg, &args[1..]),
         "sort" => cmd_sort(&reg, &args[1..]),
+        "casing" => cmd_casing(&reg, &args[1..]),
+        "dialog-style" => cmd_dialog_style(&reg, &args[1..]),
+        "merge-rollup" => cmd_merge_rollup(&reg, &args[1..]),
+        "merge-short" => cmd_merge_short(&reg, &args[1..]),
+        "import-text" => cmd_import_text(&reg, &args[1..]),
+        "split" => cmd_split(&reg, &args[1..]),
+        "waveform" => cmd_waveform(&args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -69,8 +76,15 @@ USAGE:
   subtool detect-lang <input>
   subtool diff <file_a> <file_b>
   subtool movie-hash <video>
-  subtool strip-formatting <input> <output> [--rules all|italic,bold,color,alignment,...]
+  subtool strip-formatting <input> <output> [--rules all|italic,color,...]
   subtool sort <input> <output> [--by start|end|duration|text|lines|cps|cpl|style|actor] [--desc]
+  subtool casing <input> <output> [--mode normal|names|upper|lower|title]
+  subtool dialog-style <input> <output> [--style both-space|both-no-space|second-space|second-no-space]
+  subtool merge-rollup <input> <output> [--max-gap-ms 250]
+  subtool merge-short <input> <output> [--max-gap-ms 500] [--max-cpl 42] [--all]
+  subtool import-text <input.txt> <output.srt> [--mode auto|one-line|paragraph] [--cps 17]
+  subtool split <input> <output-prefix> [--parts 2] [--no-rebase]
+  subtool waveform <audio.wav> [--pps 50] [--vad]
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -526,6 +540,244 @@ fn cmd_sort(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!("Sorted {} cue(s) by {by_s} -> {}", rep.subtitle.len(), args[1]);
+    Ok(())
+}
+
+fn cmd_casing(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool casing <input> <output> [--mode normal|names|upper|lower|title]".into());
+    }
+    let mut mode_s = "normal";
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--mode" && i + 1 < args.len() {
+            mode_s = &args[i + 1];
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let mode = subcore::CasingMode::parse(mode_s)
+        .ok_or_else(|| format!("unknown casing mode: {mode_s}"))?;
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let names = subcore::NameList::builtin_default();
+    let abbrevs = subcore::AbbreviationList::builtin_default();
+    let n = subcore::change_casing(&mut rep.subtitle, mode, &names, &abbrevs);
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Updated casing on {n} cue(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_dialog_style(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool dialog-style <input> <output> [--style both-space|both-no-space|second-space|second-no-space]".into());
+    }
+    let mut style_s = "both-space";
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--style" && i + 1 < args.len() {
+            style_s = &args[i + 1];
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let style = subcore::DialogueStyle::parse(style_s)
+        .ok_or_else(|| format!("unknown dialog style: {style_s}"))?;
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let n = subcore::apply_dialogue_style(&mut rep.subtitle, style);
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Normalized dialogue dashes on {n} cue(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_merge_rollup(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool merge-rollup <input> <output> [--max-gap-ms 250]".into());
+    }
+    let mut max_gap_ms = 250i64;
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--max-gap-ms" && i + 1 < args.len() {
+            max_gap_ms = args[i + 1].parse().map_err(|_| "invalid --max-gap-ms")?;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let merged = subcore::merge_lines_same_text(&rep.subtitle, max_gap_ms, true);
+    reg.save_file(&merged, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Merged roll-up/duplicate cues: {} -> {} ({})",
+        rep.subtitle.len(),
+        merged.len(),
+        args[1]
+    );
+    Ok(())
+}
+
+fn cmd_merge_short(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool merge-short <input> <output> [--max-gap-ms 500] [--max-cpl 42] [--all]".into());
+    }
+    let mut max_gap_ms = 500i64;
+    let mut max_cpl = 42usize;
+    let mut only_cont = true;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--max-gap-ms" if i + 1 < args.len() => {
+                max_gap_ms = args[i + 1].parse().map_err(|_| "invalid --max-gap-ms")?;
+                i += 2;
+            }
+            "--max-cpl" if i + 1 < args.len() => {
+                max_cpl = args[i + 1].parse().map_err(|_| "invalid --max-cpl")?;
+                i += 2;
+            }
+            "--all" => {
+                only_cont = false;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let merged = subcore::merge_short_lines(&rep.subtitle, max_gap_ms, max_cpl, only_cont);
+    reg.save_file(&merged, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Merged short lines: {} -> {} ({})",
+        rep.subtitle.len(),
+        merged.len(),
+        args[1]
+    );
+    Ok(())
+}
+
+fn cmd_import_text(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool import-text <input.txt> <output.srt> [--mode auto|one-line|paragraph] [--cps 17]".into());
+    }
+    let mut opts = subcore::PlainTextImportOptions::default();
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--mode" if i + 1 < args.len() => {
+                opts.split_mode = match args[i + 1].as_str() {
+                    "one-line" | "line" => subcore::PlainTextSplitMode::OneLinePerCue,
+                    "paragraph" | "para" => subcore::PlainTextSplitMode::ParagraphPerCue,
+                    _ => subcore::PlainTextSplitMode::AutoSplit,
+                };
+                i += 2;
+            }
+            "--cps" if i + 1 < args.len() => {
+                opts.target_cps = args[i + 1].parse().map_err(|_| "invalid --cps")?;
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let raw = std::fs::read_to_string(&args[0]).map_err(|e| e.to_string())?;
+    let sub = subcore::import_plain_text(&raw, &opts);
+    reg.save_file(&sub, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Imported {} cue(s) -> {}", sub.len(), args[1]);
+    Ok(())
+}
+
+fn cmd_split(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool split <input> <output-prefix> [--parts 2] [--no-rebase]".into());
+    }
+    let mut parts_n = 2usize;
+    let mut rebase = true;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--parts" if i + 1 < args.len() => {
+                parts_n = args[i + 1].parse().map_err(|_| "invalid --parts")?;
+                i += 2;
+            }
+            "--no-rebase" => {
+                rebase = false;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let parts = subcore::split_subtitle(
+        &rep.subtitle,
+        &subcore::SplitMode::ByPartCount {
+            parts: parts_n,
+            rebase_to_zero: rebase,
+        },
+    );
+    for (idx, part) in parts.iter().enumerate() {
+        let out_path = format!("{}_part{}.srt", args[1], idx + 1);
+        reg.save_file(part, Path::new(&out_path), None, &SaveOptions::default())
+            .map_err(|e| e.to_string())?;
+        println!("Wrote {} cue(s) -> {out_path}", part.len());
+    }
+    Ok(())
+}
+
+fn cmd_waveform(args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("usage: subtool waveform <audio.wav> [--pps 50] [--vad]")?;
+    let mut pps = 50u32;
+    let mut run_vad = false;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pps" if i + 1 < args.len() => {
+                pps = args[i + 1].parse().map_err(|_| "invalid --pps")?;
+                i += 2;
+            }
+            "--vad" => {
+                run_vad = true;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let wf = subcore::extract_wav_peaks(&bytes, pps).map_err(|e| e.to_string())?;
+    println!(
+        "WAV: {} Hz, {} ch, {}-bit | Duration: {} | Peaks: {} ({}/s)",
+        wf.info.sample_rate,
+        wf.info.channels,
+        wf.info.bits_per_sample,
+        wf.info.duration.format_srt(),
+        wf.peaks.len(),
+        wf.peaks_per_second
+    );
+    if run_vad {
+        let regions = subcore::detect_speech_regions(&wf, &subcore::VadOptions::default());
+        println!("Detected {} speech region(s):", regions.len());
+        for (idx, r) in regions.iter().enumerate() {
+            println!(
+                "  #{}: {} --> {} (peak rms {:.3})",
+                idx + 1,
+                r.start.format_srt(),
+                r.end.format_srt(),
+                r.peak_rms
+            );
+        }
+    }
     Ok(())
 }
 

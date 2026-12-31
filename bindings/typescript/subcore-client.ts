@@ -397,4 +397,124 @@ export class SubcoreClient {
   movieHash(path: string) {
     return this.call<{ hash: string }>("media.movie_hash", { path });
   }
+
+  changeCasing(
+    doc_id: number,
+    mode: "normal" | "names" | "upper" | "lower" | "title" = "normal",
+    custom_names?: string[]
+  ) {
+    return this.call<{ changed_cues: number }>("tools.change_casing", {
+      doc_id,
+      mode,
+      custom_names,
+    });
+  }
+
+  applyDialogueStyle(
+    doc_id: number,
+    style: "both-space" | "both-no-space" | "second-space" | "second-no-space" = "both-space"
+  ) {
+    return this.call<{ changed_cues: number }>("tools.dialog_style", { doc_id, style });
+  }
+
+  mergeRollUp(doc_id: number, max_gap_ms = 250, include_incrementing = true) {
+    return this.call<{ before_count: number; after_count: number }>("tools.merge_rollup", {
+      doc_id,
+      max_gap_ms,
+      include_incrementing,
+    });
+  }
+
+  mergeShortLines(doc_id: number, max_gap_ms = 500, max_cpl = 42, only_continuation = true) {
+    return this.call<{ before_count: number; after_count: number }>("tools.merge_short_lines", {
+      doc_id,
+      max_gap_ms,
+      max_cpl,
+      only_continuation,
+    });
+  }
+
+  importPlainText(
+    text: string,
+    opts?: {
+      mode?: "auto" | "one-line" | "paragraph";
+      max_cpl?: number;
+      max_lines?: number;
+      target_cps?: number;
+      min_ms?: number;
+      max_ms?: number;
+      gap_ms?: number;
+      start_offset_ms?: number;
+    }
+  ) {
+    return this.call<{ doc_id: number; cue_count: number }>("doc.import_plain_text", {
+      text,
+      ...opts,
+    });
+  }
+
+  mergeDual(
+    primary_doc_id: number,
+    secondary_doc_id: number,
+    opts?: {
+      mode?: "bottom-and-top" | "stacked" | "interleaved";
+      secondary_color?: string;
+      secondary_style?: string;
+    }
+  ) {
+    return this.call<{ doc_id: number; cue_count: number }>("doc.merge_dual", {
+      primary_doc_id,
+      secondary_doc_id,
+      ...opts,
+    });
+  }
+
+  pairDocs(original_doc_id: number, translated_doc_id: number) {
+    return this.call<{
+      count: number;
+      pairs: Array<{
+        original_index: number | null;
+        translated_index: number | null;
+        overlap_pct: number;
+      }>;
+    }>("doc.pair", { original_doc_id, translated_doc_id });
+  }
+
+  splitDoc(
+    doc_id: number,
+    opts?: { parts?: number; cut_points_ms?: number[]; rebase_to_zero?: boolean }
+  ) {
+    return this.call<{ doc_ids: number[] }>("doc.split", { doc_id, ...opts });
+  }
+
+  buildTranslationBatches(doc_id: number, max_chars = 2000, max_cues = 30) {
+    return this.call<{
+      batch_count: number;
+      batches: Array<{
+        batch_index: number;
+        total_chars: number;
+        items: Array<{ cue_index: number; clean_text: string; tokens: string[] }>;
+      }>;
+    }>("translate.batches", { doc_id, max_chars, max_cues });
+  }
+
+  extractWaveform(path: string, peaks_per_second = 50, detect_speech = false) {
+    return this.call<{
+      sample_rate: number;
+      channels: number;
+      bits_per_sample: number;
+      duration_us: number;
+      peaks_per_second: number;
+      peak_count: number;
+      peaks: Array<{ min_milli: number; max_milli: number; rms_milli: number }>;
+      speech_regions: Array<{ start_us: number; end_us: number; peak_rms_milli: number }> | null;
+    }>("media.waveform", { path, peaks_per_second, detect_speech });
+  }
+
+  parseShotChanges(text: string, fps = "23.976") {
+    return this.call<{ count: number; timestamps_us: number[] }>("media.shot_changes", {
+      text,
+      fps,
+    });
+  }
 }

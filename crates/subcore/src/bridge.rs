@@ -14,6 +14,9 @@
 
 use crate::containers::{extract_subtitle_track, list_subtitle_tracks};
 use crate::converter::webvtt_to_assa;
+use crate::dictionaries::{
+    AbbreviationList, CasingMode, DialogueStyle, NameList, apply_dialogue_style, change_casing,
+};
 use crate::encoding::Encoding;
 use crate::fix::{FixOptions, FixRule, apply_fixes};
 use crate::formats::{FormatRegistry, ParseOptions, SaveOptions};
@@ -24,6 +27,11 @@ use crate::formatting::{
 use crate::hash::movie_hash_file;
 use crate::history::HistoryStack;
 use crate::language::{detect_language, detect_language_from_filename, detect_language_from_subtitle};
+use crate::media::{VadOptions, detect_speech_regions, extract_wav_peaks, parse_shot_changes};
+use crate::merge::{
+    PlainTextImportOptions, PlainTextSplitMode, import_plain_text, merge_lines_same_text,
+    merge_short_lines,
+};
 use crate::model::{Cue, Subtitle};
 use crate::ops::{merge_cues, split_cue};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
@@ -34,6 +42,10 @@ use crate::text_length::TextLengthStrategy;
 use crate::time::{FrameRate, Timestamp};
 use crate::tools::{
     RemoveHiOptions, SortBy, fix_duration_limits, remove_text_for_hi, sort_cues, unbreak_lines,
+};
+use crate::translate::{
+    DualMergeMode, DualMergeOptions, SplitMode, build_translation_batches, merge_dual_subtitles,
+    pair_subtitles, split_subtitle,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -177,8 +189,19 @@ impl SessionHost {
             "tools.fix_duration_limits" => self.cmd_tools_fix_duration_limits(p),
             "tools.remove_hi" => self.cmd_tools_remove_hi(p),
             "tools.webvtt_to_assa" => self.cmd_tools_webvtt_to_assa(p),
+            "tools.change_casing" => self.cmd_tools_change_casing(p),
+            "tools.dialog_style" => self.cmd_tools_dialog_style(p),
+            "tools.merge_rollup" => self.cmd_tools_merge_rollup(p),
+            "tools.merge_short_lines" => self.cmd_tools_merge_short_lines(p),
+            "doc.import_plain_text" => self.cmd_doc_import_plain_text(p),
+            "doc.merge_dual" => self.cmd_doc_merge_dual(p),
+            "doc.pair" => self.cmd_doc_pair(p),
+            "doc.split" => self.cmd_doc_split(p),
+            "translate.batches" => self.cmd_translate_batches(p),
             "doc.diff" => self.cmd_doc_diff(p),
             "media.movie_hash" => cmd_media_movie_hash(p),
+            "media.waveform" => cmd_media_waveform(p),
+            "media.shot_changes" => cmd_media_shot_changes(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -209,6 +232,14 @@ impl SessionHost {
                     Json::str("webvtt_to_assa"),
                     Json::str("subtitle_diff"),
                     Json::str("movie_hasher"),
+                    Json::str("smart_casing"),
+                    Json::str("dialogue_style"),
+                    Json::str("rollup_merge"),
+                    Json::str("plain_text_import"),
+                    Json::str("translation_batching"),
+                    Json::str("dual_subtitles"),
+                    Json::str("wav_waveform_vad"),
+                    Json::str("shot_changes"),
                 ]),
             ),
         ])
@@ -971,6 +1002,226 @@ impl SessionHost {
         ]))
     }
 
+    fn cmd_tools_change_casing(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let mode_s = opt_str(p, "mode").unwrap_or("normal");
+        let mode = CasingMode::parse(mode_s)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown casing mode: {mode_s}")))?;
+        let mut names = NameList::builtin_default();
+        if let Some(arr) = obj_get(p, "custom_names").and_then(Json::as_arr) {
+            for item in arr {
+                if let Some(n) = item.as_str() {
+                    names.add(n);
+                }
+            }
+        }
+        let abbrevs = AbbreviationList::builtin_default();
+        let changed = doc
+            .history
+            .execute("tools.change_casing", &mut doc.subtitle, |s| {
+                change_casing(s, mode, &names, &abbrevs)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_tools_dialog_style(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let style_s = opt_str(p, "style").unwrap_or("both-space");
+        let style = DialogueStyle::parse(style_s)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown dialog style: {style_s}")))?;
+        let changed = doc
+            .history
+            .execute("tools.dialog_style", &mut doc.subtitle, |s| {
+                apply_dialogue_style(s, style)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_tools_merge_rollup(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let max_gap_ms = opt_i64(p, "max_gap_ms").unwrap_or(250);
+        let inc = opt_bool(p, "include_incrementing").unwrap_or(true);
+        let before = doc.subtitle.cues.len();
+        doc.history
+            .execute("tools.merge_rollup", &mut doc.subtitle, |s| {
+                *s = merge_lines_same_text(s, max_gap_ms, inc);
+            });
+        let after = doc.subtitle.cues.len();
+        if after != before {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("before_count", Json::int(before as i64)),
+            ("after_count", Json::int(after as i64)),
+        ]))
+    }
+
+    fn cmd_tools_merge_short_lines(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let max_gap_ms = opt_i64(p, "max_gap_ms").unwrap_or(500);
+        let max_cpl = opt_u64(p, "max_cpl").unwrap_or(42) as usize;
+        let only_cont = opt_bool(p, "only_continuation").unwrap_or(true);
+        let before = doc.subtitle.cues.len();
+        doc.history
+            .execute("tools.merge_short_lines", &mut doc.subtitle, |s| {
+                *s = merge_short_lines(s, max_gap_ms, max_cpl, only_cont);
+            });
+        let after = doc.subtitle.cues.len();
+        if after != before {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("before_count", Json::int(before as i64)),
+            ("after_count", Json::int(after as i64)),
+        ]))
+    }
+
+    fn cmd_doc_import_plain_text(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let text = req_str(p, "text")?;
+        let split_mode = match opt_str(p, "mode").unwrap_or("auto") {
+            "one-line" | "line" => PlainTextSplitMode::OneLinePerCue,
+            "paragraph" | "para" => PlainTextSplitMode::ParagraphPerCue,
+            _ => PlainTextSplitMode::AutoSplit,
+        };
+        let opts = PlainTextImportOptions {
+            split_mode,
+            max_chars_per_line: opt_u64(p, "max_cpl").unwrap_or(42) as usize,
+            max_lines_per_cue: opt_u64(p, "max_lines").unwrap_or(2) as usize,
+            target_cps: opt_i64(p, "target_cps").map(|v| v as f64).unwrap_or(17.0),
+            min_duration_ms: opt_i64(p, "min_ms").unwrap_or(1_000),
+            max_duration_ms: opt_i64(p, "max_ms").unwrap_or(6_000),
+            gap_ms: opt_i64(p, "gap_ms").unwrap_or(80),
+            start_offset: Timestamp::from_millis(opt_i64(p, "start_offset_ms").unwrap_or(0)),
+        };
+        let sub = import_plain_text(text, &opts);
+        let cue_count = sub.cues.len();
+        let doc_id = self.alloc_doc(sub, None, Some("srt".into()));
+        Ok(jobj(vec![
+            ("doc_id", Json::int(doc_id as i64)),
+            ("cue_count", Json::int(cue_count as i64)),
+        ]))
+    }
+
+    fn cmd_doc_merge_dual(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let primary = self.get_doc(req_u64(p, "primary_doc_id")?)?.subtitle.clone();
+        let secondary = self.get_doc(req_u64(p, "secondary_doc_id")?)?.subtitle.clone();
+        let mode_s = opt_str(p, "mode").unwrap_or("bottom-and-top");
+        let mode = DualMergeMode::parse(mode_s)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown dual merge mode: {mode_s}")))?;
+        let opts = DualMergeOptions {
+            mode,
+            secondary_color: opt_str(p, "secondary_color").map(str::to_string),
+            secondary_style: opt_str(p, "secondary_style").map(str::to_string),
+            min_overlap_ratio: 0.2,
+        };
+        let merged = merge_dual_subtitles(&primary, &secondary, &opts);
+        let cue_count = merged.cues.len();
+        let doc_id = self.alloc_doc(merged, None, Some("srt".into()));
+        Ok(jobj(vec![
+            ("doc_id", Json::int(doc_id as i64)),
+            ("cue_count", Json::int(cue_count as i64)),
+        ]))
+    }
+
+    fn cmd_doc_pair(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let orig = &self.get_doc(req_u64(p, "original_doc_id")?)?.subtitle;
+        let tr = &self.get_doc(req_u64(p, "translated_doc_id")?)?.subtitle;
+        let pairs = pair_subtitles(orig, tr, 0.15);
+        let arr: Vec<Json> = pairs
+            .into_iter()
+            .map(|cp| {
+                jobj(vec![
+                    (
+                        "original_index",
+                        cp.original_index.map_or(Json::Null, |v| Json::int(v as i64)),
+                    ),
+                    (
+                        "translated_index",
+                        cp.translated_index
+                            .map_or(Json::Null, |v| Json::int(v as i64)),
+                    ),
+                    ("overlap_pct", Json::int((cp.overlap_ratio * 100.0).round() as i64)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("count", Json::int(arr.len() as i64)),
+            ("pairs", Json::Arr(arr)),
+        ]))
+    }
+
+    fn cmd_doc_split(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sub = self.get_doc(req_u64(p, "doc_id")?)?.subtitle.clone();
+        let rebase = opt_bool(p, "rebase_to_zero").unwrap_or(true);
+        let mode = if let Some(arr) = obj_get(p, "cut_points_ms").and_then(Json::as_arr) {
+            let mut cuts = Vec::with_capacity(arr.len());
+            for item in arr {
+                let ms = item
+                    .as_i64()
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, "cut_points_ms must contain integers".into()))?;
+                cuts.push(Timestamp::from_millis(ms));
+            }
+            SplitMode::AtTimestamps {
+                cut_points: cuts,
+                rebase_to_zero: rebase,
+            }
+        } else {
+            let parts = opt_u64(p, "parts").unwrap_or(2) as usize;
+            SplitMode::ByPartCount {
+                parts,
+                rebase_to_zero: rebase,
+            }
+        };
+        let split = split_subtitle(&sub, &mode);
+        let mut ids = Vec::with_capacity(split.len());
+        for part in split {
+            let id = self.alloc_doc(part, None, Some("srt".into()));
+            ids.push(Json::int(id as i64));
+        }
+        Ok(jobj(vec![("doc_ids", Json::Arr(ids))]))
+    }
+
+    fn cmd_translate_batches(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let max_chars = opt_u64(p, "max_chars").unwrap_or(2_000) as usize;
+        let max_cues = opt_u64(p, "max_cues").unwrap_or(30) as usize;
+        let batches = build_translation_batches(&doc.subtitle, max_chars, max_cues);
+        let arr: Vec<Json> = batches
+            .into_iter()
+            .map(|b| {
+                let items: Vec<Json> = b
+                    .items
+                    .into_iter()
+                    .map(|it| {
+                        jobj(vec![
+                            ("cue_index", Json::int(it.cue_index as i64)),
+                            ("clean_text", Json::str(&it.protected.clean_text)),
+                            (
+                                "tokens",
+                                Json::Arr(it.protected.tokens.iter().map(|t| Json::str(t)).collect()),
+                            ),
+                        ])
+                    })
+                    .collect();
+                jobj(vec![
+                    ("batch_index", Json::int(b.batch_index as i64)),
+                    ("total_chars", Json::int(b.total_chars as i64)),
+                    ("items", Json::Arr(items)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("batch_count", Json::int(arr.len() as i64)),
+            ("batches", Json::Arr(arr)),
+        ]))
+    }
+
     fn cmd_doc_diff(&self, p: &[(String, Json)]) -> RpcResult<Json> {
         let a = self.get_doc(req_u64(p, "doc_a")?)?;
         let b = self.get_doc(req_u64(p, "doc_b")?)?;
@@ -1051,6 +1302,66 @@ fn cmd_media_movie_hash(p: &[(String, Json)]) -> RpcResult<Json> {
     let path_s = req_str(p, "path")?;
     let hash = movie_hash_file(Path::new(path_s)).map_err(|e| (ERR_ENGINE, e.to_string()))?;
     Ok(jobj(vec![("hash", Json::str(&hash))]))
+}
+
+fn cmd_media_waveform(p: &[(String, Json)]) -> RpcResult<Json> {
+    let path_s = req_str(p, "path")?;
+    let pps = opt_u64(p, "peaks_per_second").unwrap_or(50) as u32;
+    let run_vad = opt_bool(p, "detect_speech").unwrap_or(false);
+    let bytes = std::fs::read(path_s).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    let wf = extract_wav_peaks(&bytes, pps).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    let peaks_json: Vec<Json> = wf
+        .peaks
+        .iter()
+        .map(|pk| {
+            jobj(vec![
+                ("min_milli", Json::int((pk.min * 1000.0).round() as i64)),
+                ("max_milli", Json::int((pk.max * 1000.0).round() as i64)),
+                ("rms_milli", Json::int((pk.rms * 1000.0).round() as i64)),
+            ])
+        })
+        .collect();
+    let speech_json = if run_vad {
+        let regions = detect_speech_regions(&wf, &VadOptions::default());
+        Json::Arr(
+            regions
+                .into_iter()
+                .map(|r| {
+                    jobj(vec![
+                        ("start_us", Json::int(r.start.as_micros())),
+                        ("end_us", Json::int(r.end.as_micros())),
+                        ("peak_rms_milli", Json::int((r.peak_rms * 1000.0).round() as i64)),
+                    ])
+                })
+                .collect(),
+        )
+    } else {
+        Json::Null
+    };
+    Ok(jobj(vec![
+        ("sample_rate", Json::int(wf.info.sample_rate as i64)),
+        ("channels", Json::int(wf.info.channels as i64)),
+        ("bits_per_sample", Json::int(wf.info.bits_per_sample as i64)),
+        ("duration_us", Json::int(wf.info.duration.as_micros())),
+        ("peaks_per_second", Json::int(wf.peaks_per_second as i64)),
+        ("peak_count", Json::int(peaks_json.len() as i64)),
+        ("peaks", Json::Arr(peaks_json)),
+        ("speech_regions", speech_json),
+    ]))
+}
+
+fn cmd_media_shot_changes(p: &[(String, Json)]) -> RpcResult<Json> {
+    let text = req_str(p, "text")?;
+    let fps = opt_str(p, "fps")
+        .map(|s| FrameRate::parse(s).map_err(|e| (ERR_INVALID_PARAMS, e.to_string())))
+        .transpose()?
+        .unwrap_or(FrameRate::FPS_23_976);
+    let ts = parse_shot_changes(text, fps);
+    let arr: Vec<Json> = ts.iter().map(|t| Json::int(t.as_micros())).collect();
+    Ok(jobj(vec![
+        ("count", Json::int(arr.len() as i64)),
+        ("timestamps_us", Json::Arr(arr)),
+    ]))
 }
 
 fn cmd_container_tracks(p: &[(String, Json)]) -> RpcResult<Json> {

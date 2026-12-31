@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-80%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-90%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -61,8 +61,8 @@ flowchart LR
 
 | بخش | نقش |
 |---|---|
-| [`crates/subcore`](crates/subcore) | هستهٔ اصلی (`#![forbid(unsafe_code)]`): زمان‌بندی دقیق، AST، ۲۱ انکودینگ (شامل ۵ CJK)، ۲۸ کدک، CEA-708، دماکسرهای MKV/MP4/TS، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، همگام‌سازی، جست‌وجو، Undo/Redo و `SessionHost` مبتنی بر JSON-RPC 2.0. |
-| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup`)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، BT.709 YCbCr ↔ RGBA، برش شفافیت و binarization برای OCR. |
+| [`crates/subcore`](crates/subcore) | هستهٔ اصلی (`#![forbid(unsafe_code)]`): زمان‌بندی دقیق، AST، ۲۱ انکودینگ (شامل ۵ CJK)، ۳۰ کدک، CEA-708، دماکسرهای MKV/MP4(elst+DASH)/TS، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، دیکشنری اسامی و Casing، ادغام Roll-Up/خطوط کوتاه، خط لولهٔ ترجمه و دوزبانه، waveform/VAD صوتی، همگام‌سازی، جست‌وجو، Undo/Redo و `SessionHost` مبتنی بر JSON-RPC 2.0. |
+| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup` همراه با تشخیص نرخ فریم از گرید PTS)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، BT.709 YCbCr ↔ RGBA، برش شفافیت و binarization برای OCR. |
 | [`crates/subffi`](crates/subffi) | کتابخانهٔ استاندارد **C ABI** (`cdylib` + `staticlib`) همراه با [`include/subcore.h`](crates/subffi/include/subcore.h) برای اتصال از C/C++/Qt، C#، Swift، Go، Dart/Flutter و Python. |
 | [`crates/subtool`](crates/subtool) | ابزار خط فرمان (`#![forbid(unsafe_code)]`) با الهام از `seconv` به همراه دستور `subtool serve` (سرور JSON-RPC 2.0 روی `stdin`/`stdout`). |
 | [`bindings/typescript`](bindings/typescript/subcore-client.ts) | کلاینت TypeScript بدون وابستگی (`SubcoreClient`) برای Tauri، Electron، SolidJS/React و WASM. |
@@ -81,7 +81,7 @@ flowchart LR
 
 ---
 
-## فرمت‌های زیرنویس پشتیبانی‌شده (۲۸ کدک کامل)
+## فرمت‌های زیرنویس پشتیبانی‌شده (۳۰ کدک کامل)
 
 تمام کدک‌ها از trait یکپارچهٔ `SubtitleFormat` در `subcore::formats` پیروی می‌کنند و دارای Load، Save و تشخیص خودکار امتیازدهی‌شده هستند.
 
@@ -98,7 +98,9 @@ flowchart LR
 | | Whisper / AWS Transcribe JSON | `whisper` | `.whisper` | زمانی |
 | | TTML / DFXP | `ttml` | `.ttml`, `.dfxp`, `.xml` | زمانی |
 | | EBU-TT-D / IMSC 1.1 (RTL خودکار) | `ebu-tt-d` | `.ebuttd` | زمانی |
+| | Apple iTunes Timed Text (SMPTE + ناحیهٔ بالا/پایین) | `itt` | `.itt` | فریمی |
 | **پخش و سینما** | EBU STL (Tech 3264، هدر `GSI` + بلوک‌های `TTI` + extension) | `ebu-stl` | `.stl` | باینری |
+| | DaVinci Resolve Marker EDL | `davinci-edl` | `.edl` | فریمی |
 | | Scenarist Closed Caption (CEA-608: Pop-On / Roll-Up / Paint-On) | `scc` | `.scc` | زمانی |
 | | Screen Electronics PAC | `pac` | `.pac` | باینری |
 | | Cavena 890 (هدر و رکوردهای ۱۲۸ بایتی) | `cavena890` | `.890` | باینری |
@@ -118,8 +120,8 @@ flowchart LR
 
 **دکودرها و دماکسرهای تکمیلی**
 - **CEA-708 DTVCC** (`subcore::cea708`): استخراج `service_block`، پنجره‌ها، `SPA` (ایتالیک و زیرخط)، `CR` و کاراکترهای `G0`/`G1` (`0x7F` = `♪`).
-- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`)، MP4/MOV (`tx3g`)، MPEG-2 TS (188) و M2TS (192) (`PAT → PMT`, بازسازی `PES`, `PTS` ۳۳ بیتی 90kHz) و Chapters (`OGM`, `Matroska XML`, `YouTube`).
-- **زیرنویس‌های تصویری** (`subbitmap`): Blu-ray PGS (`.sup`)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743، 2/4/8-bpp RLE + برش ایمن `PES`) و خروجی BDN XML + PNG بدون وابستگی.
+- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`)، MP4/MOV (`tx3g`/`wvtt`/`stpp`، پشتیبانی کامل از **`elst` Edit Lists**، محافظ زبان QuickTime `0x7FFF`، نام ترک و **Fragmented DASH `moof`/`trun`**)، MPEG-2 TS (188) و M2TS (192) (`PAT → PMT`, بازسازی `PES`, `PTS` ۳۳ بیتی 90kHz) و Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **زیرنویس‌های تصویری** (`subbitmap`): Blu-ray PGS (`.sup`) همراه با **تشخیصگر هوشمند نرخ فریم از گرید PTS 90kHz**، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743، 2/4/8-bpp RLE + برش ایمن `PES`) و خروجی BDN XML + PNG بدون وابستگی.
 
 ---
 
@@ -146,7 +148,10 @@ flowchart LR
 - **تشخیص خودکار زبان (`subcore::language`):** تشخیص ۲۲ زبان از متن، استخراج زبان از نام فایل (`Movie.fa.forced.srt`) و تبدیل ISO-639-1 ↔ ISO-639-2
 - **فرمت‌دهی، گویندگان و مقایسه (`subcore::formatting`):** حذف انتخابی فرمت (`RemoveFormattingFlags` با حفظ `{\pos}` در حالت‌های جزئی)، تبدیل رنگ گویندگان به دیالوگ (`convert_colors_to_dialog`)، مبدل `ActorConverter` و مقایسهٔ دو زیرنویس (`diff_subtitles`)
 - **مبدل غنی (`subcore::converter`):** تبدیل کامل `WebVTT` (قوانین CSS `::cue`، تگ‌های `<c.class>` و موقعیت) به `ASS` (`webvtt_to_assa`)
-- **هش ویدیو (`subcore::hash`):** الگوریتم استاندارد ۶۴ بیتی **OpenSubtitles `MovieHasher`** (استریمینگ ۱۲۸ KB) و `MurmurHash3`
+- **هش ویدیو، تحلیل موج صوتی و سکانس (`subcore::hash`، `subcore::media`):** الگوریتم ۶۴ بیتی **OpenSubtitles `MovieHasher`**، `MurmurHash3`، خوانش خالص WAV (`8/16/24/32-bit` PCM و float) با تولید پیک‌های Waveform، **تشخیص گفتار VAD** و اسنپ به گفتار، و پارسر `.shotchanges` و لاگ `showinfo`/`scdet` در FFmpeg
+- **دیکشنری، Casing هوشمند و استایل دیالوگ (`subcore::dictionaries`):** `NameList` (سازگار با XML سابتایتل ادیت + اسامی چندکلمه‌ای)، `AbbreviationList`، `NoBreakAfterList`، تبدیل حروف ایمن در برابر تگ (`change_casing`) و ۴ حالت خط تیرهٔ دیالوگ (`DialogueStyle`)
+- **ادغام Roll-Up، خطوط کوتاه و ایمپورت متن خام (`subcore::merge`):** بازچینی زیرنویس‌های زندهٔ Roll-Up (`merge_roll_up_captions`)، ادغام خطوط تکراری و کوتاه (`merge_short_lines`) و تبدیل متن ساده به زیرنویس زمان‌بندی‌شده بر اساس CPS (`import_plain_text`)
+- **خط لولهٔ ترجمه و زیرنویس دوزبانه (`subcore::translate`):** محافظت/بازیابی تگ‌ها با Placeholder برای ترجمه توسط LLM/API (`protect_tags`/`restore_tags`)، دسته‌بندی خودکار (`build_translation_batches`)، ادغام دوزبانه (`merge_dual_subtitles`)، جفت‌سازی دوپنلی (`pair_subtitles`)، تقسیم و الحاق (`split_subtitle`، `append_subtitles`)
 - **ابزارهای ویرایش (`subcore::tools`):** مرتب‌سازی (`sort_cues` بر ۹ معیار)، `fix_duration_limits`، `unbreak_lines`، حذف انتخابی SDH/HI (`remove_text_for_hi`)، `split_long_lines`، `move_word_up`/`down`، `resample_ass_resolution` و `beautify_timecodes`
 
 ---
@@ -156,7 +161,7 @@ flowchart LR
 </div>
 
 ```sh
-# نمایش فهرست ۲۸ کدک ثبت‌شده
+# نمایش فهرست ۳۰ کدک ثبت‌شده
 subtool formats
 
 # نمایش فرمت، میزان اطمینان، انکودینگ، اسکریپت و آمار خطوط

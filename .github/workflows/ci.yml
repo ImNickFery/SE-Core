@@ -85,8 +85,8 @@ jobs:
           "$BIN" qc "$WORK/en.fixed.srt" --profile netflix-en
           "$BIN" qc "$WORK/fa.fixed.srt" --profile netflix-fa
 
-          echo "=== convert across formats (incl. binary EBU STL, PAC, Cavena 890 & CEA-608 SCC) ==="
-          for ext in vtt ass ssa smi sbv srv3 scc stl pac 890 dcxml bdn f4 md ebuttd sub ttml lrc csv whisper json txt; do
+          echo "=== convert across formats (incl. binary EBU STL, PAC, Cavena 890, DaVinci EDL, iTT & CEA-608 SCC) ==="
+          for ext in vtt ass ssa smi sbv srv3 scc stl pac 890 dcxml bdn edl itt f4 md ebuttd sub ttml lrc csv whisper json txt; do
             "$BIN" convert "$WORK/en.fixed.srt" "$WORK/out.$ext" --fps 25
             test -s "$WORK/out.$ext"
             "$BIN" info "$WORK/out.$ext" | head -n 4
@@ -103,16 +103,24 @@ jobs:
           echo "=== replace ==="
           "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep.srt" "world" "universe" --whole-word
 
-          echo "=== detect-lang / diff / strip-formatting / sort ==="
+          echo "=== detect-lang / diff / strip-formatting / sort / casing / dialog-style / merge / import-text / split ==="
           "$BIN" detect-lang "$WORK/fa.fixed.srt" | grep -q "Persian"
           "$BIN" diff "$WORK/en.fixed.srt" "$WORK/rep.srt" | grep -q "Modified: 1"
           "$BIN" strip-formatting "$WORK/en.fixed.srt" "$WORK/plain.srt" --rules italic
           "$BIN" sort "$WORK/en.fixed.srt" "$WORK/sorted.srt" --by duration --desc
+          "$BIN" casing "$WORK/en.fixed.srt" "$WORK/cased.srt" --mode normal
+          "$BIN" dialog-style "$WORK/en.fixed.srt" "$WORK/dial.srt" --style both-space
+          "$BIN" merge-rollup "$WORK/en.fixed.srt" "$WORK/rollup.srt"
+          "$BIN" merge-short "$WORK/en.fixed.srt" "$WORK/short.srt"
+          printf "First sentence.\nSecond sentence.\n" > "$WORK/raw.txt"
+          "$BIN" import-text "$WORK/raw.txt" "$WORK/imported.srt" --mode one-line
+          "$BIN" split "$WORK/imported.srt" "$WORK/split" --parts 2
+          test -s "$WORK/split_part1.srt" && test -s "$WORK/split_part2.srt"
 
           echo "=== serve (JSON-RPC 2.0 stdio UI bridge) ==="
           printf '{"jsonrpc":"2.0","id":1,"method":"engine.info"}\n{"jsonrpc":"2.0","id":2,"method":"formats.list"}\n' \
             | "$BIN" serve | tee "$WORK/rpc.out"
           grep -q '"protocol":"jsonrpc-2.0"' "$WORK/rpc.out"
-          grep -q '"format_count":28' "$WORK/rpc.out"
+          grep -q '"format_count":30' "$WORK/rpc.out"
 
           echo "=== ALL SMOKE TESTS PASSED ==="

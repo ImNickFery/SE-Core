@@ -22,7 +22,7 @@ fn ffi_version_stateless_session_and_convert_roundtrip() {
     assert!(!resp_ptr.is_null());
     let resp = unsafe { CStr::from_ptr(resp_ptr) }.to_str().unwrap().to_string();
     unsafe { subcore_string_free(resp_ptr) };
-    assert!(resp.contains("\"format_count\":28"));
+    assert!(resp.contains("\"format_count\":30"));
 
     // Stateful session RPC
     let sess = subcore_session_new();
