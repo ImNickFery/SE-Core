@@ -28,6 +28,8 @@ use subcore::tools::{
 fn text_length_strategies_cjk_arabic_and_qc_profiles() {
     // CJK block boundaries (matching Subtitle Edit CalcCjkTest)
     assert!(is_cjk_char('あ')); // Hiragana
+    assert!(is_cjk_char('テ')); // Full-width Katakana
+    assert!(!is_cjk_char('ﾃ')); // Half-width Katakana (width 1)
     assert!(is_cjk_char('中')); // CJK Unified Ideograph
     assert!(is_cjk_char('한')); // Hangul Syllable
     assert!(is_cjk_char('。')); // CJK punctuation

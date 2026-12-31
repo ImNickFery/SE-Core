@@ -71,7 +71,7 @@ flowchart LR
 
 ## ریلیزهای آماده (۱۶ معماری)
 
-باینری‌های آماده (`subtool`، کتابخانهٔ اشتراکی/استاتیک `subffi`، هدر `subcore.h`، کلاینت TypeScript و `SHA256SUMS.txt`) در صفحهٔ [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases) منتشر می‌شوند:
+باینری‌های آماده (`subtool`، کتابخانهٔ اشتراکی/استاتیک `subffi`، هدر `subcore.h`، کلاینت TypeScript و `SHA256SUMS.txt`) با الگوی نام‌گذاری استاندارد `se-core-<tag>-<target-triple>.tar.gz` (و `.zip` برای ویندوز) در صفحهٔ [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases) منتشر می‌شوند:
 
 - **Linux (۵ تارگت):** `x86_64-unknown-linux-gnu`، `x86_64-unknown-linux-musl` (استاتیک کامل)، `aarch64-unknown-linux-gnu`، `armv7-unknown-linux-gnueabihf`، `riscv64gc-unknown-linux-gnu`
 - **Windows (۳ تارگت):** `x86_64-pc-windows-msvc`، `aarch64-pc-windows-msvc`، `i686-pc-windows-msvc`

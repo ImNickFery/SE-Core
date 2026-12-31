@@ -62,8 +62,9 @@ impl TextLengthStrategy {
     }
 }
 
-/// Returns `true` if `ch` belongs to the exact CJK/Hangul/Hiragana BMP ranges
-/// verified by Subtitle Edit's `CalcCjkTest.IsCjk_MatchesRegexForEveryChar`.
+/// Returns `true` if `ch` belongs to the full-width CJK/Hangul/Kana BMP ranges
+/// (Hiragana, full-width Katakana, Han ideographs, Hangul, CJK radicals/symbols).
+/// Half-width Katakana (`U+FF61..=U+FF9F`) returns `false` (width `1.0`).
 #[inline]
 pub const fn is_cjk_char(ch: char) -> bool {
     let cp = ch as u32;
@@ -72,7 +73,7 @@ pub const fn is_cjk_char(ch: char) -> bool {
         0x1100..=0x11FF   // Hangul Jamo
         | 0x2E80..=0x2EFF // CJK Radicals Supplement
         | 0x3000..=0x303F // CJK Symbols and Punctuation
-        | 0x3040..=0x309F // Hiragana
+        | 0x3040..=0x30FF // Hiragana + Full-width Katakana
         | 0x3200..=0x32FF // Enclosed CJK Letters and Months
         | 0x3300..=0x33FF // CJK Compatibility
         | 0x3400..=0x4DBF // CJK Unified Ideographs Extension A

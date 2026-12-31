@@ -65,7 +65,7 @@ flowchart LR
 
 ## Prebuilt Releases (16 Targets)
 
-Download ready-to-use binaries (`subtool`, `libsubffi` shared/static, `subcore.h`, TypeScript client, and `SHA256SUMS.txt`) from [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases):
+Download ready-to-use binaries (`subtool`, `libsubffi` shared/static, `subcore.h`, TypeScript client, and `SHA256SUMS.txt`) from [**GitHub Releases**](https://github.com/ImNickFery/SE-Core/releases). Archives follow the standard naming convention `se-core-<tag>-<target-triple>.tar.gz` (or `.zip` on Windows):
 
 - **Linux (5):** `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`, `riscv64gc-unknown-linux-gnu`
 - **Windows (3):** `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `i686-pc-windows-msvc`
