@@ -268,11 +268,24 @@ export class SubcoreClient {
   find(
     doc_id: number,
     query: string,
-    opts?: { case_sensitive?: boolean; whole_word?: boolean; ignore_tags?: boolean }
+    opts?: {
+      case_sensitive?: boolean;
+      whole_word?: boolean;
+      ignore_tags?: boolean;
+      regex?: boolean;
+      multiline?: boolean;
+      dot_all?: boolean;
+    }
   ) {
     return this.call<{
       count: number;
-      matches: Array<{ cue_index: number; byte_start: number; byte_end: number; matched: string }>;
+      matches: Array<{
+        cue_index: number;
+        byte_start: number;
+        byte_end: number;
+        matched: string;
+        groups?: Array<string | null>;
+      }>;
     }>("search.find", { doc_id, query, ...opts });
   }
 
@@ -280,7 +293,15 @@ export class SubcoreClient {
     doc_id: number,
     query: string,
     replacement: string,
-    opts?: { case_sensitive?: boolean; whole_word?: boolean; ignore_tags?: boolean }
+    opts?: {
+      case_sensitive?: boolean;
+      whole_word?: boolean;
+      ignore_tags?: boolean;
+      regex?: boolean;
+      multiline?: boolean;
+      dot_all?: boolean;
+      max_per_cue?: number;
+    }
   ) {
     return this.call<{ replaced: number }>("search.replace", {
       doc_id,
@@ -288,6 +309,49 @@ export class SubcoreClient {
       replacement,
       ...opts,
     });
+  }
+
+  multipleReplace(
+    doc_id: number,
+    opts: {
+      dry_run?: boolean;
+      preset?: "common" | "persian";
+      xml?: string;
+      rules?: Array<{
+        find: string;
+        replace_with?: string;
+        kind?: "normal" | "case-sensitive" | "regex" | "whole-word";
+        enabled?: boolean;
+        description?: string;
+        ignore_tags?: boolean;
+      }>;
+      groups?: Array<{
+        name: string;
+        enabled?: boolean;
+        rules: Array<{
+          find: string;
+          replace_with?: string;
+          kind?: "normal" | "case-sensitive" | "regex" | "whole-word";
+          enabled?: boolean;
+          description?: string;
+          ignore_tags?: boolean;
+        }>;
+      }>;
+    }
+  ) {
+    return this.call<{
+      dry_run: boolean;
+      total_replacements: number;
+      cues_changed: number;
+      rule_hits: Array<{ group: string; rule_index: number; label: string; hits: number }>;
+      changes: Array<{
+        cue_index: number;
+        cue_number: number;
+        before: string;
+        after: string;
+        applied_rules: string[];
+      }>;
+    }>("replace.multiple", { doc_id, ...opts });
   }
 
   listContainerTracks(path: string) {

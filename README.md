@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-91%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-100%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -142,6 +142,7 @@ Every rule in `subcore::fix::FixRule` has a canonical execution priority (single
 - **Language Auto-Detection (`subcore::language`):** 22-language statistical/script detector, filename language extraction (`Movie.fa.forced.srt`), and ISO-639-1 ↔ ISO-639-2 lookup
 - **Formatting, Actors & Diff (`subcore::formatting`):** granular `RemoveFormattingFlags` (preserves `{\pos}` unless `All`), `convert_colors_to_dialog`, `convert_actors` (`[Joe]` / `(Joe)` / `JOHN:` / `cue.actor`), and `diff_subtitles`
 - **Rich Converters (`subcore::converter`):** `webvtt_to_assa` (`STYLE ::cue(...)` CSS rules + `<c.class>` + positioning → ASS)
+- **Linear-Time Regex & Multiple Replace (`subcore::regex`, `subcore::multiple_replace`):** zero-dependency, ReDoS-proof `O(N · M)` PikeVM NFA supporting Unicode properties (`\p{Arabic}`, `\p{L}`), named groups, variable-length lookahead/lookbehind (`(?=...)`/`(?<=...)`), Perl case-conversion escapes (`\u \l \U \L \E`) with ASS `{\u1}` protection, Subtitle Edit XML rule import/export, dry-run diffs, and built-in Persian/Common presets
 - **Media Hashing & Audio/Scene Analysis (`subcore::hash`, `subcore::media`):** streaming OpenSubtitles 64-bit `MovieHasher`, `MurmurHash3`, pure-Rust WAV (`8/16/24/32-bit` PCM & float) waveform peak generator, adaptive energy **VAD speech region detection** & cue-to-speech snapping, and `.shotchanges` / FFmpeg `showinfo`/`scdet` parser
 - **Dictionaries, Casing & Dialogue (`subcore::dictionaries`):** `NameList` (Subtitle Edit XML import/export + multi-word matching), `AbbreviationList`, `NoBreakAfterList`, tag-safe `change_casing` (5 modes), and 4 `DialogueStyle` dash/space normalizers
 - **Roll-Up, Short-Line Merge & Plain-Text Import (`subcore::merge`):** live roll-up caption re-chunker (`merge_roll_up_captions`), duplicate/incremental merger, Unicode-aware `merge_short_lines`, and CPS-timed `import_plain_text`

@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         "sync" => cmd_sync(&reg, &args[1..]),
         "merge-bilingual" => cmd_merge_bilingual(&reg, &args[1..]),
         "replace" => cmd_replace(&reg, &args[1..]),
+        "multi-replace" => cmd_multi_replace(&reg, &args[1..]),
         "tracks" => cmd_tracks(&args[1..]),
         "extract" => cmd_extract(&reg, &args[1..]),
         "detect-lang" => cmd_detect_lang(&reg, &args[1..]),
@@ -70,7 +71,8 @@ USAGE:
   subtool qc <input> [--profile netflix-en|netflix-fa|netflix-cjk|bbc|ebu]
   subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
-  subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]
+  subtool replace <input> <output> <find> <replace> [--regex] [--case-sensitive] [--whole-word] [--dot-all]
+  subtool multi-replace <input> <output> [--xml rules.xml | --preset common|persian] [--dry-run]
   subtool tracks <video.mkv|video.mp4|video.ts>
   subtool extract <video.mkv|video.mp4> <output> [--track N]
   subtool detect-lang <input>
@@ -363,23 +365,99 @@ fn cmd_merge_bilingual(reg: &FormatRegistry, args: &[String]) -> Result<(), Stri
 
 fn cmd_replace(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     if args.len() < 4 {
-        return Err("usage: subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]".into());
+        return Err("usage: subtool replace <input> <output> <find> <replace> [--regex] [--case-sensitive] [--whole-word] [--dot-all]".into());
     }
-    let mut opts = SearchOptions::default();
+    let mut use_regex = false;
+    let mut case_sensitive = false;
+    let mut whole_word = false;
+    let mut dot_all = false;
     for flag in &args[4..] {
         match flag.as_str() {
-            "--case-sensitive" => opts.case_sensitive = true,
-            "--whole-word" => opts.whole_word = true,
+            "--regex" => use_regex = true,
+            "--case-sensitive" => case_sensitive = true,
+            "--whole-word" => whole_word = true,
+            "--dot-all" => dot_all = true,
             other => return Err(format!("unknown flag: {other}")),
         }
     }
     let mut report = reg
         .parse_file(Path::new(&args[0]), &ParseOptions::default())
         .map_err(|e| e.to_string())?;
-    let n = replace_all(&mut report.subtitle, &args[2], &args[3], &opts);
+    let n = if use_regex {
+        let ropts = subcore::RegexSearchOptions {
+            case_sensitive,
+            multiline: true,
+            dot_all,
+            ignore_tags: false,
+            max_replacements_per_cue: None,
+        };
+        subcore::replace_regex(&mut report.subtitle, &args[2], &args[3], &ropts)
+            .map_err(|e| e.to_string())?
+    } else {
+        let opts = SearchOptions {
+            case_sensitive,
+            whole_word,
+            ignore_tags: true,
+        };
+        replace_all(&mut report.subtitle, &args[2], &args[3], &opts)
+    };
     reg.save_file(&report.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!("Replaced {n} occurrence(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_multi_replace(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool multi-replace <input> <output> [--xml rules.xml | --preset common|persian] [--dry-run]".into());
+    }
+    let mut xml_path: Option<&str> = None;
+    let mut preset: Option<&str> = None;
+    let mut dry_run = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--xml" if i + 1 < args.len() => {
+                xml_path = Some(&args[i + 1]);
+                i += 2;
+            }
+            "--preset" if i + 1 < args.len() => {
+                preset = Some(&args[i + 1]);
+                i += 2;
+            }
+            "--dry-run" => {
+                dry_run = true;
+                i += 1;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let set = if let Some(xp) = xml_path {
+        let xml = std::fs::read_to_string(xp).map_err(|e| e.to_string())?;
+        subcore::MultipleReplaceSet::from_subtitle_edit_xml(&xml)
+    } else {
+        match preset.unwrap_or("common") {
+            "common" => subcore::MultipleReplaceSet::preset_common_cleanup(),
+            "persian" | "fa" => subcore::MultipleReplaceSet::preset_persian_cleanup(),
+            other => return Err(format!("unknown preset: {other}")),
+        }
+    };
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let mr = set
+        .apply(&mut rep.subtitle, dry_run)
+        .map_err(|e| e.to_string())?;
+    println!(
+        "MultipleReplace ({}): {} replacement(s) across {} cue(s)",
+        if dry_run { "dry-run" } else { "applied" },
+        mr.total_replacements,
+        mr.cues_changed
+    );
+    if !dry_run {
+        reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

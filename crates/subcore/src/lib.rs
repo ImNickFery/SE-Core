@@ -35,8 +35,10 @@ pub mod language;
 pub mod media;
 pub mod merge;
 pub mod model;
+pub mod multiple_replace;
 pub mod ops;
 pub mod qc;
+pub mod regex;
 pub mod richtext;
 pub mod rtl;
 pub mod search;
@@ -78,10 +80,20 @@ pub use merge::{
     qualifies_for_merge,
 };
 pub use model::{Color, Cue, StyleDef, Subtitle};
+pub use multiple_replace::{
+    MultipleReplaceReport, MultipleReplaceSet, ReplaceChange, ReplaceGroup, ReplaceRule,
+    ReplaceRuleKind, RuleHitCount,
+};
 pub use qc::{QcIssue, QcProfile, QcReport, QcSeverity, check_qc};
+pub use regex::{
+    Regex, RegexMatch, RegexOptions, build_whole_word_pattern, count_newline_safe, escape_regex,
+    expand_replacement, fix_newline_pattern, replace_newline_safe,
+};
 pub use richtext::{RichText, Span, TextStyle};
 pub use rtl::{BidiMode, DetectedScript};
-pub use search::{SearchMatch, SearchOptions};
+pub use search::{
+    RegexSearchMatch, RegexSearchOptions, SearchMatch, SearchOptions, find_regex, replace_regex,
+};
 pub use sync::LinearSync;
 pub use text_length::{
     TextLengthStrategy, calculate_length, chars_per_second_with, is_cjk_char, max_line_length_with,

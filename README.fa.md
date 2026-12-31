@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-91%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-100%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -148,6 +148,7 @@ flowchart LR
 - **تشخیص خودکار زبان (`subcore::language`):** تشخیص ۲۲ زبان از متن، استخراج زبان از نام فایل (`Movie.fa.forced.srt`) و تبدیل ISO-639-1 ↔ ISO-639-2
 - **فرمت‌دهی، گویندگان و مقایسه (`subcore::formatting`):** حذف انتخابی فرمت (`RemoveFormattingFlags` با حفظ `{\pos}` در حالت‌های جزئی)، تبدیل رنگ گویندگان به دیالوگ (`convert_colors_to_dialog`)، مبدل `ActorConverter` و مقایسهٔ دو زیرنویس (`diff_subtitles`)
 - **مبدل غنی (`subcore::converter`):** تبدیل کامل `WebVTT` (قوانین CSS `::cue`، تگ‌های `<c.class>` و موقعیت) به `ASS` (`webvtt_to_assa`)
+- **موتور Regex خطی‌زمان و `MultipleReplace` (`subcore::regex`، `subcore::multiple_replace`):** موتور NFA بدون وابستگی و مقاوم در برابر ReDoS با پشتیبانی از یونیکد (`\p{Arabic}`، `\p{L}`)، گروه‌های نام‌دار، lookahead و lookbehind طول متغیر (`(?=...)`/`(?<=...)`)، تبدیل حروف `\u \l \U \L \E` با محافظ تگ `{\u1}` در ASS، ایمپورت/اکسپورت XML سابتایتل ادیت، پیش‌نمایش `dry-run` و پروفایل آمادهٔ فارسی/عمومی
 - **هش ویدیو، تحلیل موج صوتی و سکانس (`subcore::hash`، `subcore::media`):** الگوریتم ۶۴ بیتی **OpenSubtitles `MovieHasher`**، `MurmurHash3`، خوانش خالص WAV (`8/16/24/32-bit` PCM و float) با تولید پیک‌های Waveform، **تشخیص گفتار VAD** و اسنپ به گفتار، و پارسر `.shotchanges` و لاگ `showinfo`/`scdet` در FFmpeg
 - **دیکشنری، Casing هوشمند و استایل دیالوگ (`subcore::dictionaries`):** `NameList` (سازگار با XML سابتایتل ادیت + اسامی چندکلمه‌ای)، `AbbreviationList`، `NoBreakAfterList`، تبدیل حروف ایمن در برابر تگ (`change_casing`) و ۴ حالت خط تیرهٔ دیالوگ (`DialogueStyle`)
 - **ادغام Roll-Up، خطوط کوتاه و ایمپورت متن خام (`subcore::merge`):** بازچینی زیرنویس‌های زندهٔ Roll-Up (`merge_roll_up_captions`)، ادغام خطوط تکراری و کوتاه (`merge_short_lines`) و تبدیل متن ساده به زیرنویس زمان‌بندی‌شده بر اساس CPS (`import_plain_text`)

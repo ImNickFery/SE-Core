@@ -117,5 +117,5 @@ subcore_session_free(s);
 - **Merge, Translation & Conversion:** `tools.merge_rollup`, `tools.merge_short_lines`, `translate.batches`, `tools.sort`, `tools.unbreak`, `tools.fix_duration_limits`, `tools.remove_hi`, `tools.webvtt_to_assa`
 - **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check` (supports `netflix-cjk` & `length_strategy`)
 - **Sync:** `sync.shift`, `sync.change_fps`, `sync.linear`
-- **Search:** `search.find`, `search.replace`
+- **Search & Multiple Replace:** `search.find` (literal & linear-time regex w/ capture groups), `search.replace` (literal & regex w/ `\u \l \U \L \E`), `replace.multiple` (groups, dry-run diff, Subtitle Edit XML, presets)
 - **Containers & Media (zero FFmpeg):** `container.tracks`, `container.extract`, `media.movie_hash`, `media.waveform` (WAV peaks + energy VAD), `media.shot_changes`

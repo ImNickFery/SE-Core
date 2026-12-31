@@ -33,10 +33,11 @@ use crate::merge::{
     merge_short_lines,
 };
 use crate::model::{Cue, Subtitle};
+use crate::multiple_replace::{MultipleReplaceSet, ReplaceGroup, ReplaceRule, ReplaceRuleKind};
 use crate::ops::{merge_cues, split_cue};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
 use crate::rtl::BidiMode;
-use crate::search::{SearchOptions, find_all, replace_all};
+use crate::search::{RegexSearchOptions, SearchOptions, find_all, find_regex, replace_all, replace_regex};
 use crate::sync::{LinearSync, change_frame_rate, shift_all};
 use crate::text_length::TextLengthStrategy;
 use crate::time::{FrameRate, Timestamp};
@@ -178,6 +179,7 @@ impl SessionHost {
             "sync.linear" => self.cmd_sync_linear(p),
             "search.find" => self.cmd_search_find(p),
             "search.replace" => self.cmd_search_replace(p),
+            "replace.multiple" => self.cmd_replace_multiple(p),
             "container.tracks" => cmd_container_tracks(p),
             "container.extract" => self.cmd_container_extract(p),
             "lang.detect" => self.cmd_lang_detect(p),
@@ -240,6 +242,8 @@ impl SessionHost {
                     Json::str("dual_subtitles"),
                     Json::str("wav_waveform_vad"),
                     Json::str("shot_changes"),
+                    Json::str("regex_engine"),
+                    Json::str("multiple_replace"),
                 ]),
             ),
         ])
@@ -742,6 +746,40 @@ impl SessionHost {
     fn cmd_search_find(&self, p: &[(String, Json)]) -> RpcResult<Json> {
         let doc = self.get_doc(req_u64(p, "doc_id")?)?;
         let query = req_str(p, "query")?;
+        if opt_bool(p, "regex").unwrap_or(false) {
+            let opts = RegexSearchOptions {
+                case_sensitive: opt_bool(p, "case_sensitive").unwrap_or(false),
+                multiline: opt_bool(p, "multiline").unwrap_or(true),
+                dot_all: opt_bool(p, "dot_all").unwrap_or(false),
+                ignore_tags: opt_bool(p, "ignore_tags").unwrap_or(false),
+                max_replacements_per_cue: None,
+            };
+            let matches: Vec<Json> = find_regex(&doc.subtitle, query, &opts)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?
+                .into_iter()
+                .map(|m| {
+                    jobj(vec![
+                        ("cue_index", Json::int(m.cue_index as i64)),
+                        ("byte_start", Json::int(m.byte_start as i64)),
+                        ("byte_end", Json::int(m.byte_end as i64)),
+                        ("matched", Json::str(&m.matched)),
+                        (
+                            "groups",
+                            Json::Arr(
+                                m.groups
+                                    .into_iter()
+                                    .map(|g| g.map_or(Json::Null, |s| Json::str(&s)))
+                                    .collect(),
+                            ),
+                        ),
+                    ])
+                })
+                .collect();
+            return Ok(jobj(vec![
+                ("count", Json::int(matches.len() as i64)),
+                ("matches", Json::Arr(matches)),
+            ]));
+        }
         let opts = SearchOptions {
             case_sensitive: opt_bool(p, "case_sensitive").unwrap_or(false),
             whole_word: opt_bool(p, "whole_word").unwrap_or(false),
@@ -768,6 +806,28 @@ impl SessionHost {
         let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
         let query = req_str(p, "query")?;
         let replacement = req_str(p, "replacement")?;
+        if opt_bool(p, "regex").unwrap_or(false) {
+            let opts = RegexSearchOptions {
+                case_sensitive: opt_bool(p, "case_sensitive").unwrap_or(false),
+                multiline: opt_bool(p, "multiline").unwrap_or(true),
+                dot_all: opt_bool(p, "dot_all").unwrap_or(false),
+                ignore_tags: opt_bool(p, "ignore_tags").unwrap_or(false),
+                max_replacements_per_cue: opt_u64(p, "max_per_cue").map(|v| v as usize),
+            };
+            // Validate regex before recording history snapshot.
+            let _ = find_regex(&doc.subtitle, query, &opts)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+            let res = doc
+                .history
+                .execute("search.replace_regex", &mut doc.subtitle, |s| {
+                    replace_regex(s, query, replacement, &opts)
+                })
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+            if res > 0 {
+                doc.dirty = true;
+            }
+            return Ok(jobj(vec![("replaced", Json::int(res as i64))]));
+        }
         let opts = SearchOptions {
             case_sensitive: opt_bool(p, "case_sensitive").unwrap_or(false),
             whole_word: opt_bool(p, "whole_word").unwrap_or(false),
@@ -782,6 +842,109 @@ impl SessionHost {
             doc.dirty = true;
         }
         Ok(jobj(vec![("replaced", Json::int(count as i64))]))
+    }
+
+    fn cmd_replace_multiple(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let dry_run = opt_bool(p, "dry_run").unwrap_or(false);
+
+        let set = if let Some(xml) = opt_str(p, "xml") {
+            MultipleReplaceSet::from_subtitle_edit_xml(xml)
+        } else if let Some(preset) = opt_str(p, "preset") {
+            match preset.to_ascii_lowercase().as_str() {
+                "common" => MultipleReplaceSet::preset_common_cleanup(),
+                "persian" | "fa" => MultipleReplaceSet::preset_persian_cleanup(),
+                other => {
+                    return Err((
+                        ERR_INVALID_PARAMS,
+                        format!("unknown multiple_replace preset: {other}"),
+                    ));
+                }
+            }
+        } else if let Some(rules_arr) = obj_get(p, "rules").and_then(Json::as_arr) {
+            let rules = parse_json_replace_rules(rules_arr)?;
+            MultipleReplaceSet::from_rules("Inline", rules)
+        } else if let Some(groups_arr) = obj_get(p, "groups").and_then(Json::as_arr) {
+            let mut set = MultipleReplaceSet::new();
+            for g in groups_arr {
+                let go = g
+                    .as_obj()
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, "group must be an object".into()))?;
+                let name = opt_str(go, "name").unwrap_or("Group").to_string();
+                let enabled = opt_bool(go, "enabled").unwrap_or(true);
+                let rules_arr = obj_get(go, "rules")
+                    .and_then(Json::as_arr)
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, "group missing 'rules' array".into()))?;
+                let rules = parse_json_replace_rules(rules_arr)?;
+                set.groups.push(ReplaceGroup {
+                    name,
+                    enabled,
+                    rules,
+                });
+            }
+            set
+        } else {
+            return Err((
+                ERR_INVALID_PARAMS,
+                "provide 'rules', 'groups', 'xml', or 'preset'".into(),
+            ));
+        };
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let report = if dry_run {
+            set.apply(&mut doc.subtitle, true)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?
+        } else {
+            // Validate dry-run first so invalid regex does not pollute Undo history.
+            let _ = set
+                .apply(&mut doc.subtitle, true)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+            let rep = doc
+                .history
+                .execute("replace.multiple", &mut doc.subtitle, |s| set.apply(s, false))
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+            if rep.cues_changed > 0 {
+                doc.dirty = true;
+            }
+            rep
+        };
+
+        let hits: Vec<Json> = report
+            .rule_hits
+            .into_iter()
+            .map(|h| {
+                jobj(vec![
+                    ("group", Json::str(&h.group_name)),
+                    ("rule_index", Json::int(h.rule_index as i64)),
+                    ("label", Json::str(&h.label)),
+                    ("hits", Json::int(h.hits as i64)),
+                ])
+            })
+            .collect();
+        let changes: Vec<Json> = report
+            .changes
+            .into_iter()
+            .map(|c| {
+                jobj(vec![
+                    ("cue_index", Json::int(c.cue_index as i64)),
+                    ("cue_number", Json::int(c.cue_number as i64)),
+                    ("before", Json::str(&c.before)),
+                    ("after", Json::str(&c.after)),
+                    (
+                        "applied_rules",
+                        Json::Arr(c.applied_rules.iter().map(|r| Json::str(r)).collect()),
+                    ),
+                ])
+            })
+            .collect();
+
+        Ok(jobj(vec![
+            ("dry_run", Json::Bool(dry_run)),
+            ("total_replacements", Json::int(report.total_replacements as i64)),
+            ("cues_changed", Json::int(report.cues_changed as i64)),
+            ("rule_hits", Json::Arr(hits)),
+            ("changes", Json::Arr(changes)),
+        ]))
     }
 
     fn cmd_container_extract(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
@@ -1302,6 +1465,29 @@ fn cmd_media_movie_hash(p: &[(String, Json)]) -> RpcResult<Json> {
     let path_s = req_str(p, "path")?;
     let hash = movie_hash_file(Path::new(path_s)).map_err(|e| (ERR_ENGINE, e.to_string()))?;
     Ok(jobj(vec![("hash", Json::str(&hash))]))
+}
+
+fn parse_json_replace_rules(arr: &[Json]) -> RpcResult<Vec<ReplaceRule>> {
+    let mut rules = Vec::with_capacity(arr.len());
+    for item in arr {
+        let o = item
+            .as_obj()
+            .ok_or_else(|| (ERR_INVALID_PARAMS, "rule must be an object".into()))?;
+        let find = req_str(o, "find")?.to_string();
+        let replace_with = opt_str(o, "replace_with").unwrap_or("").to_string();
+        let kind_s = opt_str(o, "kind").unwrap_or("normal");
+        let kind = ReplaceRuleKind::parse(kind_s)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown rule kind: {kind_s}")))?;
+        rules.push(ReplaceRule {
+            enabled: opt_bool(o, "enabled").unwrap_or(true),
+            find,
+            replace_with,
+            kind,
+            description: opt_str(o, "description").unwrap_or("").to_string(),
+            ignore_tags: opt_bool(o, "ignore_tags").unwrap_or(false),
+        });
+    }
+    Ok(rules)
 }
 
 fn cmd_media_waveform(p: &[(String, Json)]) -> RpcResult<Json> {

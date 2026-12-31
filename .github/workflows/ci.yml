@@ -100,8 +100,11 @@ jobs:
           echo "=== merge-bilingual ==="
           "$BIN" merge-bilingual "$WORK/en.fixed.srt" "$WORK/fa.fixed.srt" "$WORK/dual.srt" --color "#FFFF00"
 
-          echo "=== replace ==="
+          echo "=== replace (literal + regex) & multi-replace ==="
           "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep.srt" "world" "universe" --whole-word
+          "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep_rx.srt" '(\w+)' '\u$1' --regex
+          "$BIN" multi-replace "$WORK/en.fixed.srt" "$WORK/mr.srt" --preset common --dry-run
+          "$BIN" multi-replace "$WORK/fa.fixed.srt" "$WORK/fa.mr.srt" --preset persian
 
           echo "=== detect-lang / diff / strip-formatting / sort / casing / dialog-style / merge / import-text / split ==="
           "$BIN" detect-lang "$WORK/fa.fixed.srt" | grep -q "Persian"
