@@ -12,6 +12,13 @@
 //! All timestamps crossing the wire use exact integer microseconds (`start_us`, `end_us`)
 //! so UIs never lose precision to floating-point rounding.
 
+use crate::assa::{
+    KaraokeKind, apply_alignment, apply_background_box, apply_color, apply_fade, ass_to_srt_text,
+    delete_style, duplicate_style, generate_word_karaoke, get_layout_resolution, get_play_res,
+    is_comment_only, parse_karaoke, remove_comment_blocks, remove_comment_blocks_subtitle,
+    remove_override_tag, rename_style, resample_ass_full, set_layout_resolution, strip_karaoke,
+    upsert_style,
+};
 use crate::containers::{extract_subtitle_track, list_subtitle_tracks};
 use crate::converter::webvtt_to_assa;
 use crate::dictionaries::{
@@ -32,7 +39,7 @@ use crate::merge::{
     PlainTextImportOptions, PlainTextSplitMode, import_plain_text, merge_lines_same_text,
     merge_short_lines,
 };
-use crate::model::{Cue, Subtitle};
+use crate::model::{Color, Cue, StyleDef, Subtitle};
 use crate::multiple_replace::{MultipleReplaceSet, ReplaceGroup, ReplaceRule, ReplaceRuleKind};
 use crate::ops::{merge_cues, split_cue};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
@@ -228,6 +235,15 @@ impl SessionHost {
             "bookmark.list" => self.cmd_bookmark_list(p),
             "bookmark.set" => self.cmd_bookmark_set(p),
             "bookmark.navigate" => self.cmd_bookmark_navigate(p),
+            "assa.styles.list" => self.cmd_assa_styles_list(p),
+            "assa.styles.upsert" => self.cmd_assa_styles_upsert(p),
+            "assa.styles.delete" => self.cmd_assa_styles_delete(p),
+            "assa.styles.rename" => self.cmd_assa_styles_rename(p),
+            "assa.styles.duplicate" => self.cmd_assa_styles_duplicate(p),
+            "assa.background_box" => self.cmd_assa_background_box(p),
+            "assa.resample" => self.cmd_assa_resample(p),
+            "assa.override" => self.cmd_assa_override(p),
+            "assa.karaoke.parse" => self.cmd_assa_karaoke_parse(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -272,6 +288,10 @@ impl SessionHost {
                     Json::str("bookmarks_comments"),
                     Json::str("piecewise_sync"),
                     Json::str("reference_auto_sync"),
+                    Json::str("assa_styles"),
+                    Json::str("assa_resampler"),
+                    Json::str("assa_karaoke"),
+                    Json::str("assa_tags"),
                 ]),
             ),
         ])
@@ -1911,6 +1931,386 @@ impl SessionHost {
         }
     }
 
+    fn cmd_assa_styles_list(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let items: Vec<Json> = doc.subtitle.styles.iter().map(style_to_json).collect();
+        Ok(jobj(vec![
+            ("count", Json::int(items.len() as i64)),
+            ("styles", Json::Arr(items)),
+        ]))
+    }
+
+    fn cmd_assa_styles_upsert(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let style_obj = obj_get(p, "style")
+            .and_then(Json::as_obj)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, "missing 'style' object".into()))?;
+        let name = req_str(style_obj, "name")?.trim().to_string();
+        if name.is_empty() {
+            return Err((ERR_INVALID_PARAMS, "style 'name' cannot be empty".into()));
+        }
+        let base = self
+            .get_doc(doc_id)?
+            .subtitle
+            .find_style(&name)
+            .cloned()
+            .unwrap_or_else(|| StyleDef {
+                name: name.clone(),
+                ..StyleDef::default()
+            });
+        let merged = parse_style_patch(base, style_obj)?;
+        let out_json = style_to_json(&merged);
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let updated = doc
+            .history
+            .execute("assa.styles.upsert", &mut doc.subtitle, |s| {
+                upsert_style(s, merged)
+            });
+        doc.dirty = true;
+        Ok(jobj(vec![
+            ("updated", Json::Bool(updated)),
+            ("style_count", Json::int(doc.subtitle.styles.len() as i64)),
+            ("style", out_json),
+        ]))
+    }
+
+    fn cmd_assa_styles_delete(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let name = req_str(p, "name")?.to_string();
+        let fallback = opt_str(p, "fallback_style").map(str::to_string);
+        let (removed, reassigned) = doc
+            .history
+            .execute("assa.styles.delete", &mut doc.subtitle, |s| {
+                delete_style(s, &name, fallback.as_deref())
+            });
+        if removed {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("removed", Json::Bool(removed)),
+            ("cues_reassigned", Json::int(reassigned as i64)),
+            ("style_count", Json::int(doc.subtitle.styles.len() as i64)),
+        ]))
+    }
+
+    fn cmd_assa_styles_rename(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let old_name = req_str(p, "old_name")?.to_string();
+        let new_name = req_str(p, "new_name")?.trim().to_string();
+        if new_name.is_empty() {
+            return Err((ERR_INVALID_PARAMS, "new_name cannot be empty".into()));
+        }
+        // Validate before recording history snapshot.
+        {
+            let sub = &self.get_doc(doc_id)?.subtitle;
+            if sub.find_style(&old_name).is_none() {
+                return Err((ERR_INVALID_PARAMS, format!("style '{old_name}' not found")));
+            }
+            if !old_name.eq_ignore_ascii_case(&new_name) && sub.find_style(&new_name).is_some() {
+                return Err((ERR_INVALID_PARAMS, format!("style '{new_name}' already exists")));
+            }
+        }
+        let doc = self.get_doc_mut(doc_id)?;
+        let updated = doc
+            .history
+            .execute("assa.styles.rename", &mut doc.subtitle, |s| {
+                rename_style(s, &old_name, &new_name)
+            })
+            .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+        doc.dirty = true;
+        Ok(jobj(vec![("cues_updated", Json::int(updated as i64))]))
+    }
+
+    fn cmd_assa_styles_duplicate(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let source_name = req_str(p, "source_name")?.to_string();
+        let new_name = req_str(p, "new_name")?.trim().to_string();
+        if new_name.is_empty() {
+            return Err((ERR_INVALID_PARAMS, "new_name cannot be empty".into()));
+        }
+        {
+            let sub = &self.get_doc(doc_id)?.subtitle;
+            if sub.find_style(&source_name).is_none() {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    format!("style '{source_name}' not found"),
+                ));
+            }
+            if sub.find_style(&new_name).is_some() {
+                return Err((ERR_INVALID_PARAMS, format!("style '{new_name}' already exists")));
+            }
+        }
+        let doc = self.get_doc_mut(doc_id)?;
+        doc.history
+            .execute("assa.styles.duplicate", &mut doc.subtitle, |s| {
+                duplicate_style(s, &source_name, &new_name)
+            })
+            .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+        doc.dirty = true;
+        Ok(jobj(vec![(
+            "style_count",
+            Json::int(doc.subtitle.styles.len() as i64),
+        )]))
+    }
+
+    fn cmd_assa_background_box(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let style_name = opt_str(p, "style_name").unwrap_or("Box").to_string();
+        let box_color = match opt_str(p, "color") {
+            Some(s) => Color::parse(s)
+                .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid color: {s}")))?,
+            None => Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 192,
+            },
+        };
+        let padding_px = if let Some(p10) = opt_i64(p, "padding_x10") {
+            (p10.max(0) as f64) / 10.0
+        } else {
+            opt_i64(p, "padding_px").unwrap_or(4).max(0) as f64
+        };
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let affected = doc
+            .history
+            .execute("assa.background_box", &mut doc.subtitle, |s| {
+                apply_background_box(s, &sel, &style_name, box_color, padding_px)
+            });
+        doc.dirty = true;
+        Ok(jobj(vec![
+            ("style_name", Json::str(&style_name)),
+            ("affected_cues", Json::int(affected as i64)),
+            ("style_count", Json::int(doc.subtitle.styles.len() as i64)),
+        ]))
+    }
+
+    fn cmd_assa_resample(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let width = req_u64(p, "width")? as u32;
+        let height = req_u64(p, "height")? as u32;
+        if width == 0 || height == 0 {
+            return Err((
+                ERR_INVALID_PARAMS,
+                "width and height must be positive integers".into(),
+            ));
+        }
+        let clear_layout = opt_bool(p, "clear_layout").unwrap_or(false);
+        let explicit_layout = match (opt_u64(p, "layout_width"), opt_u64(p, "layout_height")) {
+            (Some(lw), Some(lh)) => Some((lw as u32, lh as u32)),
+            (None, None) => None,
+            _ => {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    "provide both layout_width and layout_height".into(),
+                ));
+            }
+        };
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let changed = doc
+            .history
+            .execute("assa.resample", &mut doc.subtitle, |s| {
+                let res = resample_ass_full(s, width, height);
+                if clear_layout {
+                    set_layout_resolution(s, 0, 0);
+                } else if let Some((lw, lh)) = explicit_layout {
+                    set_layout_resolution(s, lw, lh);
+                }
+                res
+            })
+            .map_err(|e| (ERR_ENGINE, e.to_string()))?;
+        doc.dirty = true;
+
+        let (prx, pry) = get_play_res(&doc.subtitle).unwrap_or((width, height));
+        let layout = get_layout_resolution(&doc.subtitle);
+        Ok(jobj(vec![
+            ("play_res_x", Json::int(prx as i64)),
+            ("play_res_y", Json::int(pry as i64)),
+            (
+                "layout_res_x",
+                layout.map_or(Json::Null, |(lw, _)| Json::int(lw as i64)),
+            ),
+            (
+                "layout_res_y",
+                layout.map_or(Json::Null, |(_, lh)| Json::int(lh as i64)),
+            ),
+            ("changed_cues", Json::int(changed as i64)),
+        ]))
+    }
+
+    fn cmd_assa_override(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let doc_id = req_u64(p, "doc_id")?;
+
+        let fade = match (opt_i64(p, "fade_in_ms"), opt_i64(p, "fade_out_ms")) {
+            (Some(fi), Some(fo)) => Some((fi, fo)),
+            (Some(fi), None) => Some((fi, 0)),
+            (None, Some(fo)) => Some((0, fo)),
+            (None, None) => None,
+        };
+        let alignment = match opt_u64(p, "alignment") {
+            Some(an) if (1..=9).contains(&an) => Some(an as u8),
+            Some(an) => {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    format!("alignment must be in 1..=9 (got {an})"),
+                ));
+            }
+            None => None,
+        };
+        let color = match opt_str(p, "color") {
+            Some(cs) => {
+                let c = Color::parse(cs)
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid color: {cs}")))?;
+                let ch = opt_u64(p, "color_channel").unwrap_or(1);
+                if !(1..=4).contains(&ch) {
+                    return Err((
+                        ERR_INVALID_PARAMS,
+                        format!("color_channel must be in 1..=4 (got {ch})"),
+                    ));
+                }
+                Some((ch as u8, c))
+            }
+            None => None,
+        };
+        let remove_tag = opt_str(p, "remove_tag").map(str::to_string);
+        let strip_comments = opt_bool(p, "strip_comments").unwrap_or(false);
+        let strip_kar = opt_bool(p, "strip_karaoke").unwrap_or(false);
+        let karaoke_kind = match opt_str(p, "karaoke_kind") {
+            Some(ks) => Some(
+                KaraokeKind::parse(ks)
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown karaoke_kind: {ks}")))?,
+            ),
+            None => None,
+        };
+        let to_srt_html = opt_bool(p, "to_srt_html").unwrap_or(false);
+        let keep_alignment = opt_bool(p, "keep_alignment").unwrap_or(false);
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let changed = doc
+            .history
+            .execute("assa.override", &mut doc.subtitle, |s| {
+                let mut touched = 0usize;
+                if strip_comments {
+                    if matches!(sel, CueSelection::All) {
+                        let cleaned = remove_comment_blocks_subtitle(s);
+                        if cleaned.cues != s.cues {
+                            let before_len = s.cues.len();
+                            let mut diff = before_len.abs_diff(cleaned.cues.len());
+                            for (a, b) in s.cues.iter().zip(cleaned.cues.iter()) {
+                                if a.text != b.text {
+                                    diff += 1;
+                                }
+                            }
+                            *s = cleaned;
+                            touched += diff.max(1);
+                        }
+                    } else {
+                        let idxs = sel.resolve(s);
+                        let mut to_drop = Vec::new();
+                        for idx in idxs {
+                            if is_comment_only(&s.cues[idx].text) {
+                                to_drop.push(idx);
+                            } else {
+                                let updated = remove_comment_blocks(&s.cues[idx].text);
+                                if updated != s.cues[idx].text {
+                                    s.cues[idx].text = updated;
+                                    touched += 1;
+                                }
+                            }
+                        }
+                        for idx in to_drop.into_iter().rev() {
+                            s.cues.remove(idx);
+                            touched += 1;
+                        }
+                        s.renumber();
+                    }
+                }
+                if let Some(ref key) = remove_tag {
+                    for idx in sel.resolve(s) {
+                        let updated = remove_override_tag(&s.cues[idx].text, key);
+                        if updated != s.cues[idx].text {
+                            s.cues[idx].text = updated;
+                            touched += 1;
+                        }
+                    }
+                }
+                if strip_kar {
+                    for idx in sel.resolve(s) {
+                        let updated = strip_karaoke(&s.cues[idx].text);
+                        if updated != s.cues[idx].text {
+                            s.cues[idx].text = updated;
+                            touched += 1;
+                        }
+                    }
+                }
+                if let Some(kind) = karaoke_kind {
+                    for idx in sel.resolve(s) {
+                        let updated = generate_word_karaoke(&s.cues[idx], kind);
+                        if updated != s.cues[idx].text {
+                            s.cues[idx].text = updated;
+                            touched += 1;
+                        }
+                    }
+                }
+                if let Some((fi, fo)) = fade {
+                    touched += apply_fade(s, &sel, fi, fo);
+                }
+                if let Some(an) = alignment {
+                    touched += apply_alignment(s, &sel, an).unwrap_or(0);
+                }
+                if let Some((ch, col)) = color {
+                    touched += apply_color(s, &sel, ch, col).unwrap_or(0);
+                }
+                if to_srt_html {
+                    for idx in sel.resolve(s) {
+                        let updated = ass_to_srt_text(&s.cues[idx].text, keep_alignment);
+                        if updated != s.cues[idx].text {
+                            s.cues[idx].text = updated;
+                            touched += 1;
+                        }
+                    }
+                }
+                touched
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("changed_cues", Json::int(changed as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_assa_karaoke_parse(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let index = req_u64(p, "index")? as usize;
+        if index >= doc.subtitle.cues.len() {
+            return Err((
+                ERR_INVALID_PARAMS,
+                format!("cue index out of range: {index}"),
+            ));
+        }
+        let syllables: Vec<Json> = parse_karaoke(&doc.subtitle.cues[index])
+            .into_iter()
+            .map(|s| {
+                jobj(vec![
+                    ("text", Json::str(&s.text)),
+                    ("kind", Json::str(s.kind.tag_name())),
+                    ("duration_cs", Json::int(s.duration_cs as i64)),
+                    ("start_us", Json::int(s.start.as_micros())),
+                    ("end_us", Json::int(s.end.as_micros())),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("count", Json::int(syllables.len() as i64)),
+            ("syllables", Json::Arr(syllables)),
+        ]))
+    }
+
     fn get_doc(&self, id: u64) -> RpcResult<&OpenDocument> {
         self.documents
             .get(&id)
@@ -2072,6 +2472,122 @@ fn cue_to_json(c: &Cue) -> Json {
         ("is_comment", Json::Bool(c.is_comment)),
         ("bookmark", opt_jstr(c.bookmark.as_deref())),
     ])
+}
+
+fn color_to_hex(c: Color) -> String {
+    if c.a == 255 {
+        c.to_hex_rgb()
+    } else {
+        format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, c.a)
+    }
+}
+
+fn style_to_json(s: &StyleDef) -> Json {
+    jobj(vec![
+        ("name", Json::str(&s.name)),
+        ("font_name", Json::str(&s.font_name)),
+        ("font_size", Json::int(s.font_size as i64)),
+        ("primary_color", Json::str(&color_to_hex(s.primary_color))),
+        ("secondary_color", Json::str(&color_to_hex(s.secondary_color))),
+        ("outline_color", Json::str(&color_to_hex(s.outline_color))),
+        ("back_color", Json::str(&color_to_hex(s.back_color))),
+        ("bold", Json::Bool(s.bold)),
+        ("italic", Json::Bool(s.italic)),
+        ("underline", Json::Bool(s.underline)),
+        ("strikeout", Json::Bool(s.strikeout)),
+        ("scale_x", Json::int(s.scale_x as i64)),
+        ("scale_y", Json::int(s.scale_y as i64)),
+        ("spacing", Json::int(s.spacing as i64)),
+        ("angle", Json::int(s.angle as i64)),
+        ("border_style", Json::int(s.border_style as i64)),
+        ("outline_x10", Json::int(s.outline_x10 as i64)),
+        ("shadow_x10", Json::int(s.shadow_x10 as i64)),
+        ("alignment", Json::int(s.alignment as i64)),
+        ("margin_l", Json::int(s.margin_l as i64)),
+        ("margin_r", Json::int(s.margin_r as i64)),
+        ("margin_v", Json::int(s.margin_v as i64)),
+        ("encoding", Json::int(s.encoding as i64)),
+    ])
+}
+
+fn parse_style_patch(mut st: StyleDef, o: &[(String, Json)]) -> RpcResult<StyleDef> {
+    if let Some(v) = opt_str(o, "name") {
+        st.name = v.trim().to_string();
+    }
+    if let Some(v) = opt_str(o, "font_name") {
+        st.font_name = v.to_string();
+    }
+    if let Some(v) = opt_i64(o, "font_size") {
+        st.font_size = v.max(1) as i32;
+    }
+    if let Some(v) = opt_str(o, "primary_color") {
+        st.primary_color = Color::parse(v)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid primary_color: {v}")))?;
+    }
+    if let Some(v) = opt_str(o, "secondary_color") {
+        st.secondary_color = Color::parse(v)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid secondary_color: {v}")))?;
+    }
+    if let Some(v) = opt_str(o, "outline_color") {
+        st.outline_color = Color::parse(v)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid outline_color: {v}")))?;
+    }
+    if let Some(v) = opt_str(o, "back_color") {
+        st.back_color = Color::parse(v)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("invalid back_color: {v}")))?;
+    }
+    if let Some(v) = opt_bool(o, "bold") {
+        st.bold = v;
+    }
+    if let Some(v) = opt_bool(o, "italic") {
+        st.italic = v;
+    }
+    if let Some(v) = opt_bool(o, "underline") {
+        st.underline = v;
+    }
+    if let Some(v) = opt_bool(o, "strikeout") {
+        st.strikeout = v;
+    }
+    if let Some(v) = opt_i64(o, "scale_x") {
+        st.scale_x = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "scale_y") {
+        st.scale_y = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "spacing") {
+        st.spacing = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "angle") {
+        st.angle = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "border_style") {
+        st.border_style = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "outline_x10") {
+        st.outline_x10 = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "shadow_x10") {
+        st.shadow_x10 = v as i32;
+    }
+    if let Some(v) = opt_u64(o, "alignment") {
+        if !(1..=9).contains(&v) {
+            return Err((ERR_INVALID_PARAMS, format!("alignment must be 1..=9 (got {v})")));
+        }
+        st.alignment = v as u8;
+    }
+    if let Some(v) = opt_i64(o, "margin_l") {
+        st.margin_l = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "margin_r") {
+        st.margin_r = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "margin_v") {
+        st.margin_v = v as i32;
+    }
+    if let Some(v) = opt_i64(o, "encoding") {
+        st.encoding = v as i32;
+    }
+    Ok(st)
 }
 
 fn parse_optional_selection(p: &[(String, Json)]) -> RpcResult<CueSelection> {

@@ -59,6 +59,40 @@ export interface BookmarkItem {
   note: string;
 }
 
+export interface AssStyleDef {
+  name: string;
+  font_name: string;
+  font_size: number;
+  primary_color: string;
+  secondary_color: string;
+  outline_color: string;
+  back_color: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikeout: boolean;
+  scale_x: number;
+  scale_y: number;
+  spacing: number;
+  angle: number;
+  border_style: number;
+  outline_x10: number;
+  shadow_x10: number;
+  alignment: number;
+  margin_l: number;
+  margin_r: number;
+  margin_v: number;
+  encoding: number;
+}
+
+export interface AssKaraokeSyllable {
+  text: string;
+  kind: "k" | "kf" | "ko" | "K";
+  duration_cs: number;
+  start_us: number;
+  end_us: number;
+}
+
 export interface OpenDocSummary {
   doc_id: number;
   format_id: string | null;
@@ -779,5 +813,100 @@ export class SubcoreClient {
       "bookmark.navigate",
       { doc_id, from_index, direction, wrap }
     );
+  }
+
+  listAssStyles(doc_id: number) {
+    return this.call<{ count: number; styles: AssStyleDef[] }>("assa.styles.list", { doc_id });
+  }
+
+  upsertAssStyle(doc_id: number, style: Partial<AssStyleDef> & { name: string }) {
+    return this.call<{ updated: boolean; style_count: number; style: AssStyleDef }>(
+      "assa.styles.upsert",
+      { doc_id, style }
+    );
+  }
+
+  deleteAssStyle(doc_id: number, name: string, fallback_style?: string) {
+    return this.call<{ removed: boolean; cues_reassigned: number; style_count: number }>(
+      "assa.styles.delete",
+      { doc_id, name, fallback_style }
+    );
+  }
+
+  renameAssStyle(doc_id: number, old_name: string, new_name: string) {
+    return this.call<{ cues_updated: number }>("assa.styles.rename", {
+      doc_id,
+      old_name,
+      new_name,
+    });
+  }
+
+  duplicateAssStyle(doc_id: number, source_name: string, new_name: string) {
+    return this.call<{ style_count: number }>("assa.styles.duplicate", {
+      doc_id,
+      source_name,
+      new_name,
+    });
+  }
+
+  applyAssBackgroundBox(
+    doc_id: number,
+    opts?: {
+      selection?: SelectionSpec | string;
+      style_name?: string;
+      color?: string;
+      padding_x10?: number;
+      padding_px?: number;
+    }
+  ) {
+    return this.call<{ style_name: string; affected_cues: number; style_count: number }>(
+      "assa.background_box",
+      { doc_id, ...opts }
+    );
+  }
+
+  resampleAss(
+    doc_id: number,
+    width: number,
+    height: number,
+    opts?: { layout_width?: number; layout_height?: number; clear_layout?: boolean }
+  ) {
+    return this.call<{
+      play_res_x: number;
+      play_res_y: number;
+      layout_res_x: number | null;
+      layout_res_y: number | null;
+      changed_cues: number;
+    }>("assa.resample", { doc_id, width, height, ...opts });
+  }
+
+  applyAssOverride(
+    doc_id: number,
+    opts: {
+      selection?: SelectionSpec | string;
+      fade_in_ms?: number;
+      fade_out_ms?: number;
+      alignment?: number;
+      color?: string;
+      color_channel?: 1 | 2 | 3 | 4;
+      remove_tag?: string;
+      strip_comments?: boolean;
+      karaoke_kind?: "k" | "kf" | "ko" | "K";
+      strip_karaoke?: boolean;
+      to_srt_html?: boolean;
+      keep_alignment?: boolean;
+    }
+  ) {
+    return this.call<{ changed_cues: number; cue_count: number }>("assa.override", {
+      doc_id,
+      ...opts,
+    });
+  }
+
+  parseAssKaraoke(doc_id: number, index: number) {
+    return this.call<{ count: number; syllables: AssKaraokeSyllable[] }>("assa.karaoke.parse", {
+      doc_id,
+      index,
+    });
   }
 }

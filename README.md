@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-111%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-124%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -142,6 +142,7 @@ Every rule in `subcore::fix::FixRule` has a canonical execution priority (single
 - **Language Auto-Detection (`subcore::language`):** 22-language statistical/script detector, filename language extraction (`Movie.fa.forced.srt`), and ISO-639-1 ↔ ISO-639-2 lookup
 - **Formatting, Actors & Diff (`subcore::formatting`):** granular `RemoveFormattingFlags` (preserves `{\pos}` unless `All`), `convert_colors_to_dialog`, `convert_actors` (`[Joe]` / `(Joe)` / `JOHN:` / `cue.actor`), and `diff_subtitles`
 - **Rich Converters (`subcore::converter`):** `webvtt_to_assa` (`STYLE ::cue(...)` CSS rules + `<c.class>` + positioning → ASS)
+- **Advanced ASS / SSA Engine (`subcore::assa`):** paren-aware override tag AST (`\t(...)` / `\clip(...)`), inline `{comment}` stripping & length counting, per-run `font_scale_runs` width analyzer, full resolution resampler (scaling `\fs`, `\blur`, `\pos`, `\move`, `\org`, `\clip`/`\iclip`, `\p1..` vector drawings, styles, margins & libass 0.17+ `LayoutResX`/`LayoutResY`), karaoke engine (`\k`, `\kf`, `\ko`, `\K`), Style Manager (`upsert`/`duplicate`/`rename`/`delete`/`apply_background_box`), selection-scoped `\fad`/`\an`/`\c`, and clean `ASS → SRT/HTML` conversion
 - **Selection Scope, Bookmarks & Comments (`subcore::selection`):** composable `CueSelection` (indices, range, time window, bookmarked, comments, style, actor, invert, union/intersection) with atomic scoped bulk delete/duplicate/merge/shift/duration-adjust/fix/casing/multiple-replace/extract and `F2`/`Shift+F2` bookmark navigation
 - **Linear-Time Regex & Multiple Replace (`subcore::regex`, `subcore::multiple_replace`):** zero-dependency, ReDoS-proof `O(N · M)` PikeVM NFA supporting Unicode properties (`\p{Arabic}`, `\p{L}`), named groups, variable-length lookahead/lookbehind (`(?=...)`/`(?<=...)`), Perl case-conversion escapes (`\u \l \U \L \E`) with ASS `{\u1}` protection, Subtitle Edit XML rule import/export, dry-run diffs, and built-in Persian/Common presets
 - **Media Hashing & Audio/Scene Analysis (`subcore::hash`, `subcore::media`):** streaming OpenSubtitles 64-bit `MovieHasher`, `MurmurHash3`, pure-Rust WAV (`8/16/24/32-bit` PCM & float) waveform peak generator, adaptive energy **VAD speech region detection** & cue-to-speech snapping, and `.shotchanges` / FFmpeg `showinfo`/`scdet` parser
@@ -204,7 +205,7 @@ cargo build --release --workspace
 
 **Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
 - Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 4 crates
-- Tests: **80 passing** (68 in `subcore` + 11 in `subbitmap` + 1 in `subffi`) + doc tests
+- Tests: **124 passing** (112 in `subcore` + 11 in `subbitmap` + 1 in `subffi`) + doc tests
 - End-to-end `subtool` release CLI & `subtool serve` smoke tests
 
 > **Windows note:** Running `cargo test` or linking native `.exe`/`.dll` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.

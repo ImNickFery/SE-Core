@@ -48,6 +48,9 @@ fn main() -> ExitCode {
         "waveform" => cmd_waveform(&args[1..]),
         "bookmarks" => cmd_bookmarks(&reg, &args[1..]),
         "strip-comments" => cmd_strip_comments(&reg, &args[1..]),
+        "assa-resample" => cmd_assa_resample(&reg, &args[1..]),
+        "assa-karaoke" => cmd_assa_karaoke(&reg, &args[1..]),
+        "assa-strip-comments" => cmd_assa_strip_comments(&reg, &args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -93,6 +96,9 @@ USAGE:
   subtool waveform <audio.wav> [--pps 50] [--vad]
   subtool bookmarks <input.subjson>
   subtool strip-comments <input> <output>
+  subtool assa-resample <input.ass> <output.ass> --width W --height H [--layout-width LW --layout-height LH]
+  subtool assa-karaoke <input> <output.ass> [--kind k|kf|ko|K] [--strip]
+  subtool assa-strip-comments <input.ass> <output.ass>
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -968,6 +974,111 @@ fn cmd_strip_comments(reg: &FormatRegistry, args: &[String]) -> Result<(), Strin
     reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!("Stripped {removed} comment cue(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_assa_resample(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool assa-resample <input.ass> <output.ass> --width W --height H [--layout-width LW --layout-height LH]".into());
+    }
+    let mut width: Option<u32> = None;
+    let mut height: Option<u32> = None;
+    let mut layout_w: Option<u32> = None;
+    let mut layout_h: Option<u32> = None;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--width" if i + 1 < args.len() => {
+                width = Some(args[i + 1].parse().map_err(|_| "invalid --width")?);
+                i += 2;
+            }
+            "--height" if i + 1 < args.len() => {
+                height = Some(args[i + 1].parse().map_err(|_| "invalid --height")?);
+                i += 2;
+            }
+            "--layout-width" if i + 1 < args.len() => {
+                layout_w = Some(args[i + 1].parse().map_err(|_| "invalid --layout-width")?);
+                i += 2;
+            }
+            "--layout-height" if i + 1 < args.len() => {
+                layout_h = Some(args[i + 1].parse().map_err(|_| "invalid --layout-height")?);
+                i += 2;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let w = width.ok_or("missing --width")?;
+    let h = height.ok_or("missing --height")?;
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let changed = subcore::resample_ass_full(&mut rep.subtitle, w, h).map_err(|e| e.to_string())?;
+    if let (Some(lw), Some(lh)) = (layout_w, layout_h) {
+        subcore::set_layout_resolution(&mut rep.subtitle, lw, lh);
+    }
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), Some("ass"), &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Resampled ASS to {w}x{h} ({changed} cue(s) updated) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_assa_karaoke(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool assa-karaoke <input> <output.ass> [--kind k|kf|ko|K] [--strip]".into());
+    }
+    let mut kind = subcore::KaraokeKind::Kf;
+    let mut strip = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--kind" if i + 1 < args.len() => {
+                kind = subcore::KaraokeKind::parse(&args[i + 1])
+                    .ok_or_else(|| format!("unknown karaoke kind: {}", args[i + 1]))?;
+                i += 2;
+            }
+            "--strip" => {
+                strip = true;
+                i += 1;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    for cue in &mut rep.subtitle.cues {
+        cue.text = if strip {
+            subcore::strip_karaoke(&cue.text)
+        } else {
+            subcore::generate_word_karaoke(cue, kind)
+        };
+    }
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), Some("ass"), &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!(
+        "{} karaoke on {} cue(s) -> {}",
+        if strip { "Stripped" } else { "Generated" },
+        rep.subtitle.len(),
+        args[1]
+    );
+    Ok(())
+}
+
+fn cmd_assa_strip_comments(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool assa-strip-comments <input.ass> <output.ass>".into());
+    }
+    let rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let cleaned = subcore::remove_comment_blocks_subtitle(&rep.subtitle);
+    let dropped = rep.subtitle.len().saturating_sub(cleaned.len());
+    reg.save_file(&cleaned, Path::new(&args[1]), Some("ass"), &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Stripped inline ASS comment blocks ({dropped} comment-only cue(s) dropped) -> {}",
+        args[1]
+    );
     Ok(())
 }
 

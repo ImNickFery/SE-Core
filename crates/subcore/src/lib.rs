@@ -17,6 +17,7 @@
 //! - **Two-point & multi-point least-squares drift sync** and shot-change snapping ([`sync`]).
 //! - **Built-in Undo/Redo history stack** ([`HistoryStack`]).
 
+pub mod assa;
 pub mod autobreak;
 pub mod autosync;
 pub mod bridge;
@@ -50,6 +51,18 @@ pub mod time;
 pub mod tools;
 pub mod translate;
 
+pub use assa::{
+    AssOverrideBlock, AssSegment, AssTag, FontScaleRun, KaraokeKind, KaraokeSyllable,
+    apply_alignment, apply_background_box, apply_color, apply_fade, ass_to_srt_text,
+    build_karaoke, calculate_length_assa, delete_style, display_resolution, duplicate_style,
+    font_scale_runs, format_ass_num, format_ass_segments, generate_word_karaoke,
+    get_layout_resolution, get_play_res, has_size_tags, is_comment_only,
+    layout_resolution_after_resample, parse_ass_segments, parse_karaoke, remove_comment_blocks,
+    remove_comment_blocks_subtitle, remove_override_tag, remove_ssa_tags, rename_style,
+    resample_ass_full, resample_override_tags_drawing, resample_override_tags_font,
+    resample_override_tags_position, set_layout_resolution, set_override_tag, set_play_res,
+    strip_karaoke, upsert_style,
+};
 pub use bridge::{OpenDocument, SessionHost, handle_stateless_json};
 pub use converter::{apply_position_to_assa, webvtt_to_assa};
 pub use dictionaries::{

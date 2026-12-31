@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-111%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-124%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -148,6 +148,7 @@ flowchart LR
 - **تشخیص خودکار زبان (`subcore::language`):** تشخیص ۲۲ زبان از متن، استخراج زبان از نام فایل (`Movie.fa.forced.srt`) و تبدیل ISO-639-1 ↔ ISO-639-2
 - **فرمت‌دهی، گویندگان و مقایسه (`subcore::formatting`):** حذف انتخابی فرمت (`RemoveFormattingFlags` با حفظ `{\pos}` در حالت‌های جزئی)، تبدیل رنگ گویندگان به دیالوگ (`convert_colors_to_dialog`)، مبدل `ActorConverter` و مقایسهٔ دو زیرنویس (`diff_subtitles`)
 - **مبدل غنی (`subcore::converter`):** تبدیل کامل `WebVTT` (قوانین CSS `::cue`، تگ‌های `<c.class>` و موقعیت) به `ASS` (`webvtt_to_assa`)
+- **موتور پیشرفتهٔ ASS / SSA (`subcore::assa`):** پارسر و AST تگ‌های override با درک پرانتز (`\t(...)` و `\clip(...)`)، حذف و شمارش ایمن بلوک‌های کامنت `{note}`، تحلیلگر دقیق مقیاس فونت `font_scale_runs`، ریسَمپلر کامل رزولوشن (شامل `\fs`، `\blur`، `\pos`، `\move`، `\org`، `\clip`/`\iclip`، اشکال برداری `\p1..`، استایل‌ها، حاشیه‌ها و **`LayoutResX`/`LayoutResY`** در libass 0.17+)، موتور کارائوکه (`\k`/`\kf`/`\ko`/`\K`)، مدیر استایل (`upsert`/`duplicate`/`rename`/`delete`/`apply_background_box`)، اعمال تگ روی انتخاب و تبدیل تمیز `ASS → SRT/HTML`
 - **محدودهٔ انتخاب، بوکمارک و کامنت (`subcore::selection`):** انتخابگر ترکیبی `CueSelection` (ایندکس‌ها، بازه، بازهٔ زمانی، بوکمارک‌ها، کامنت‌ها، استایل، گوینده، معکوس و اجتماع/اشتراک) همراه با عملیات دسته‌ایِ اتمیک (حذف، کپی، ادغام، شیفت، تنظیم مدت نمایش، `FixCommonErrors`، `Casing`، `MultipleReplace` و استخراج) و پیمایش سریع بوکمارک‌ها (`F2`/`Shift+F2`)
 - **موتور Regex خطی‌زمان و `MultipleReplace` (`subcore::regex`، `subcore::multiple_replace`):** موتور NFA بدون وابستگی و مقاوم در برابر ReDoS با پشتیبانی از یونیکد (`\p{Arabic}`، `\p{L}`)، گروه‌های نام‌دار، lookahead و lookbehind طول متغیر (`(?=...)`/`(?<=...)`)، تبدیل حروف `\u \l \U \L \E` با محافظ تگ `{\u1}` در ASS، ایمپورت/اکسپورت XML سابتایتل ادیت، پیش‌نمایش `dry-run` و پروفایل آمادهٔ فارسی/عمومی
 - **هش ویدیو، تحلیل موج صوتی و سکانس (`subcore::hash`، `subcore::media`):** الگوریتم ۶۴ بیتی **OpenSubtitles `MovieHasher`**، `MurmurHash3`، خوانش خالص WAV (`8/16/24/32-bit` PCM و float) با تولید پیک‌های Waveform، **تشخیص گفتار VAD** و اسنپ به گفتار، و پارسر `.shotchanges` و لاگ `showinfo`/`scdet` در FFmpeg
@@ -218,7 +219,7 @@ cargo build --release --workspace
 
 **وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
 - **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
-- **تست‌ها:** **۸۰ تست موفق** (۶۸ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+- **تست‌ها:** **۱۲۴ تست موفق** (۱۱۲ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
 - **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
 > **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.
