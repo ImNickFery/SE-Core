@@ -13,17 +13,28 @@
 //! so UIs never lose precision to floating-point rounding.
 
 use crate::containers::{extract_subtitle_track, list_subtitle_tracks};
+use crate::converter::webvtt_to_assa;
 use crate::encoding::Encoding;
 use crate::fix::{FixOptions, FixRule, apply_fixes};
 use crate::formats::{FormatRegistry, ParseOptions, SaveOptions};
+use crate::formatting::{
+    ActorCasing, ActorSource, ActorTarget, DiffKind, RemoveFormattingFlags, convert_actors,
+    convert_colors_to_dialog, diff_subtitles, remove_formatting_subtitle,
+};
+use crate::hash::movie_hash_file;
 use crate::history::HistoryStack;
+use crate::language::{detect_language, detect_language_from_filename, detect_language_from_subtitle};
 use crate::model::{Cue, Subtitle};
 use crate::ops::{merge_cues, split_cue};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
 use crate::rtl::BidiMode;
 use crate::search::{SearchOptions, find_all, replace_all};
 use crate::sync::{LinearSync, change_frame_rate, shift_all};
+use crate::text_length::TextLengthStrategy;
 use crate::time::{FrameRate, Timestamp};
+use crate::tools::{
+    RemoveHiOptions, SortBy, fix_duration_limits, remove_text_for_hi, sort_cues, unbreak_lines,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -157,6 +168,17 @@ impl SessionHost {
             "search.replace" => self.cmd_search_replace(p),
             "container.tracks" => cmd_container_tracks(p),
             "container.extract" => self.cmd_container_extract(p),
+            "lang.detect" => self.cmd_lang_detect(p),
+            "fmt.remove" => self.cmd_fmt_remove(p),
+            "fmt.colors_to_dialog" => self.cmd_fmt_colors_to_dialog(p),
+            "fmt.convert_actors" => self.cmd_fmt_convert_actors(p),
+            "tools.sort" => self.cmd_tools_sort(p),
+            "tools.unbreak" => self.cmd_tools_unbreak(p),
+            "tools.fix_duration_limits" => self.cmd_tools_fix_duration_limits(p),
+            "tools.remove_hi" => self.cmd_tools_remove_hi(p),
+            "tools.webvtt_to_assa" => self.cmd_tools_webvtt_to_assa(p),
+            "doc.diff" => self.cmd_doc_diff(p),
+            "media.movie_hash" => cmd_media_movie_hash(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -180,6 +202,13 @@ impl SessionHost {
                     Json::str("cjk_encodings"),
                     Json::str("container_demux"),
                     Json::str("cea708"),
+                    Json::str("language_detect"),
+                    Json::str("text_length_strategies"),
+                    Json::str("remove_formatting"),
+                    Json::str("actor_converter"),
+                    Json::str("webvtt_to_assa"),
+                    Json::str("subtitle_diff"),
+                    Json::str("movie_hasher"),
                 ]),
             ),
         ])
@@ -597,8 +626,13 @@ impl SessionHost {
     fn cmd_qc_check(&self, p: &[(String, Json)]) -> RpcResult<Json> {
         let doc = self.get_doc(req_u64(p, "doc_id")?)?;
         let profile_name = opt_str(p, "profile").unwrap_or("netflix-en");
-        let profile = QcProfile::by_name(profile_name)
+        let mut profile = QcProfile::by_name(profile_name)
             .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown QC profile: {profile_name}")))?;
+        if let Some(strat_s) = opt_str(p, "length_strategy") {
+            profile.length_strategy = TextLengthStrategy::parse(strat_s).ok_or_else(|| {
+                (ERR_INVALID_PARAMS, format!("unknown length_strategy: {strat_s}"))
+            })?;
+        }
         let rep = check_qc(&doc.subtitle, &profile);
         let issues: Vec<Json> = rep
             .issues
@@ -732,6 +766,248 @@ impl SessionHost {
         ]))
     }
 
+    fn cmd_lang_detect(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let from_file = opt_str(p, "filename").and_then(detect_language_from_filename);
+        let detected = if let Some(doc_id) = opt_u64(p, "doc_id") {
+            detect_language_from_subtitle(&self.get_doc(doc_id)?.subtitle)
+        } else if let Some(text) = opt_str(p, "text") {
+            detect_language(text)
+        } else if let Some(info) = from_file {
+            return Ok(jobj(vec![
+                ("iso639_1", Json::str(info.iso639_1)),
+                ("iso639_2", Json::str(info.iso639_2)),
+                ("name", Json::str(info.name)),
+                ("is_rtl", Json::Bool(info.is_rtl)),
+                ("confidence_pct", Json::int(90)),
+            ]));
+        } else {
+            return Err((ERR_INVALID_PARAMS, "provide 'doc_id', 'text', or 'filename'".into()));
+        };
+
+        match detected {
+            Some(d) => Ok(jobj(vec![
+                ("iso639_1", Json::str(d.info.iso639_1)),
+                ("iso639_2", Json::str(d.info.iso639_2)),
+                ("name", Json::str(d.info.name)),
+                ("is_rtl", Json::Bool(d.info.is_rtl)),
+                ("confidence_pct", Json::int((d.confidence * 100.0).round() as i64)),
+            ])),
+            None => match from_file {
+                Some(info) => Ok(jobj(vec![
+                    ("iso639_1", Json::str(info.iso639_1)),
+                    ("iso639_2", Json::str(info.iso639_2)),
+                    ("name", Json::str(info.name)),
+                    ("is_rtl", Json::Bool(info.is_rtl)),
+                    ("confidence_pct", Json::int(80)),
+                ])),
+                None => Ok(Json::Null),
+            },
+        }
+    }
+
+    fn cmd_fmt_remove(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let rules = opt_str(p, "rules").unwrap_or("all");
+        let flags = RemoveFormattingFlags::parse_list(rules);
+        let changed = doc
+            .history
+            .execute("fmt.remove", &mut doc.subtitle, |s| {
+                remove_formatting_subtitle(s, flags)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_fmt_colors_to_dialog(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let dash_first = opt_bool(p, "dash_on_first").unwrap_or(true);
+        let changed = doc
+            .history
+            .execute("fmt.colors_to_dialog", &mut doc.subtitle, |s| {
+                convert_colors_to_dialog(s, dash_first)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_fmt_convert_actors(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let source = match opt_str(p, "source").unwrap_or("square") {
+            "square" | "brackets" => ActorSource::SquareBrackets,
+            "parens" | "parentheses" => ActorSource::Parentheses,
+            "colon" | "before_colon" => ActorSource::BeforeColon,
+            "actor" | "actor_field" => ActorSource::ActorField,
+            other => return Err((ERR_INVALID_PARAMS, format!("unknown actor source: {other}"))),
+        };
+        let target = match opt_str(p, "target").unwrap_or("actor") {
+            "square" | "brackets" => ActorTarget::SquareBrackets,
+            "parens" | "parentheses" => ActorTarget::Parentheses,
+            "colon" | "before_colon" => ActorTarget::BeforeColon,
+            "actor" | "actor_field" => ActorTarget::ActorField,
+            "strip" => ActorTarget::Strip,
+            other => return Err((ERR_INVALID_PARAMS, format!("unknown actor target: {other}"))),
+        };
+        let casing = match opt_str(p, "casing").unwrap_or("keep") {
+            "upper" => ActorCasing::Upper,
+            "lower" => ActorCasing::Lower,
+            "title" => ActorCasing::Title,
+            _ => ActorCasing::Keep,
+        };
+        let res = doc
+            .history
+            .execute("fmt.convert_actors", &mut doc.subtitle, |s| {
+                convert_actors(s, source, target, casing)
+            });
+        if res.changed_cues > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("changed_cues", Json::int(res.changed_cues as i64)),
+            (
+                "actors",
+                Json::Arr(res.actors.iter().map(|a| Json::str(a)).collect()),
+            ),
+        ]))
+    }
+
+    fn cmd_tools_sort(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let by_s = opt_str(p, "by").unwrap_or("start");
+        let by = SortBy::parse(by_s)
+            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown sort key: {by_s}")))?;
+        let desc = opt_bool(p, "descending").unwrap_or(false);
+        doc.history.execute("tools.sort", &mut doc.subtitle, |s| {
+            sort_cues(s, by, desc);
+        });
+        doc.dirty = true;
+        Ok(jobj(vec![("sorted", Json::Bool(true))]))
+    }
+
+    fn cmd_tools_unbreak(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let max_len = opt_u64(p, "max_len").unwrap_or(42) as usize;
+        let changed = doc
+            .history
+            .execute("tools.unbreak", &mut doc.subtitle, |s| {
+                unbreak_lines(s, max_len)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_tools_fix_duration_limits(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let min_ms = opt_i64(p, "min_ms").unwrap_or(1_000);
+        let max_ms = opt_i64(p, "max_ms").unwrap_or(7_000);
+        let min_gap_ms = opt_i64(p, "min_gap_ms").unwrap_or(40);
+        let changed = doc
+            .history
+            .execute("tools.fix_duration_limits", &mut doc.subtitle, |s| {
+                fix_duration_limits(s, min_ms, max_ms, min_gap_ms)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_tools_remove_hi(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let mut opts = RemoveHiOptions::default();
+        if let Some(v) = opt_bool(p, "square_brackets") {
+            opts.remove_square_brackets = v;
+        }
+        if let Some(v) = opt_bool(p, "parentheses") {
+            opts.remove_parentheses = v;
+        }
+        if let Some(v) = opt_bool(p, "music_lines") {
+            opts.remove_music_lines = v;
+        }
+        if let Some(v) = opt_bool(p, "speaker_colon") {
+            opts.remove_speaker_before_colon = v;
+        }
+        if let Some(v) = opt_bool(p, "only_uppercase_speakers") {
+            opts.only_uppercase_speakers = v;
+        }
+        if let Some(v) = opt_bool(p, "interjections") {
+            opts.remove_interjections = v;
+        }
+        if let Some(v) = opt_bool(p, "remove_empty_cues") {
+            opts.remove_empty_cues = v;
+        }
+        let changed = doc
+            .history
+            .execute("tools.remove_hi", &mut doc.subtitle, |s| {
+                remove_text_for_hi(s, &opts)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("changed_cues", Json::int(changed as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_tools_webvtt_to_assa(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let width = opt_u64(p, "width").unwrap_or(1920) as u32;
+        let height = opt_u64(p, "height").unwrap_or(1080) as u32;
+        doc.history
+            .execute("tools.webvtt_to_assa", &mut doc.subtitle, |s| {
+                *s = webvtt_to_assa(s, width, height);
+            });
+        doc.format_id = Some("ass".into());
+        doc.dirty = true;
+        Ok(jobj(vec![
+            ("style_count", Json::int(doc.subtitle.styles.len() as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_doc_diff(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let a = self.get_doc(req_u64(p, "doc_a")?)?;
+        let b = self.get_doc(req_u64(p, "doc_b")?)?;
+        let d = diff_subtitles(&a.subtitle, &b.subtitle);
+        let entries: Vec<Json> = d
+            .entries
+            .iter()
+            .filter(|e| !matches!(e.kind, DiffKind::Unchanged))
+            .map(|e| {
+                let (kind_s, tc, tmc) = match e.kind {
+                    DiffKind::Unchanged => ("unchanged", false, false),
+                    DiffKind::Modified {
+                        text_changed,
+                        timing_changed,
+                    } => ("modified", text_changed, timing_changed),
+                    DiffKind::Added => ("added", true, true),
+                    DiffKind::Removed => ("removed", true, true),
+                };
+                jobj(vec![
+                    ("index", Json::int(e.index as i64)),
+                    ("kind", Json::str(kind_s)),
+                    ("text_changed", Json::Bool(tc)),
+                    ("timing_changed", Json::Bool(tmc)),
+                    ("left", e.left.as_ref().map_or(Json::Null, cue_to_json)),
+                    ("right", e.right.as_ref().map_or(Json::Null, cue_to_json)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("unchanged", Json::int(d.unchanged as i64)),
+            ("modified", Json::int(d.modified as i64)),
+            ("added", Json::int(d.added as i64)),
+            ("removed", Json::int(d.removed as i64)),
+            ("differences", Json::Arr(entries)),
+        ]))
+    }
+
     fn get_doc(&self, id: u64) -> RpcResult<&OpenDocument> {
         self.documents
             .get(&id)
@@ -765,9 +1041,16 @@ fn cmd_qc_profiles() -> Json {
     Json::Arr(vec![
         Json::str("netflix-en"),
         Json::str("netflix-fa"),
+        Json::str("netflix-cjk"),
         Json::str("bbc"),
         Json::str("ebu"),
     ])
+}
+
+fn cmd_media_movie_hash(p: &[(String, Json)]) -> RpcResult<Json> {
+    let path_s = req_str(p, "path")?;
+    let hash = movie_hash_file(Path::new(path_s)).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    Ok(jobj(vec![("hash", Json::str(&hash))]))
 }
 
 fn cmd_container_tracks(p: &[(String, Json)]) -> RpcResult<Json> {

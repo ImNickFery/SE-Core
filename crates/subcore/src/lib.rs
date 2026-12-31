@@ -21,12 +21,16 @@ pub mod autobreak;
 pub mod bridge;
 pub mod cea708;
 pub mod containers;
+pub mod converter;
 pub mod encoding;
 pub mod encoding_cjk;
 pub mod error;
 pub mod fix;
 pub mod formats;
+pub mod formatting;
+pub mod hash;
 pub mod history;
+pub mod language;
 pub mod model;
 pub mod ops;
 pub mod qc;
@@ -34,19 +38,34 @@ pub mod richtext;
 pub mod rtl;
 pub mod search;
 pub mod sync;
+pub mod text_length;
 pub mod time;
 pub mod tools;
 
 pub use bridge::{OpenDocument, SessionHost, handle_stateless_json};
+pub use converter::{apply_position_to_assa, webvtt_to_assa};
 pub use encoding::Encoding;
 pub use error::{ParseWarning, Result, SubError, WarningSeverity};
 pub use fix::{FixChange, FixOptions, FixReport, FixRule, apply_fixes};
 pub use formats::{FormatRegistry, ParseOptions, ParseReport, SaveOptions, SubtitleFormat};
+pub use formatting::{
+    ActorCasing, ActorConvertResult, ActorSource, ActorTarget, DiffEntry, DiffKind,
+    RemoveFormattingFlags, SubtitleDiff, convert_actors, convert_colors_to_dialog, diff_subtitles,
+    remove_formatting, remove_formatting_subtitle,
+};
+pub use hash::{movie_hash_bytes, movie_hash_file, movie_hash_reader, murmurhash3_32};
 pub use history::HistoryStack;
+pub use language::{
+    DetectedLanguage, LanguageInfo, detect_language, detect_language_from_filename,
+    detect_language_from_subtitle, lookup_language,
+};
 pub use model::{Color, Cue, StyleDef, Subtitle};
 pub use qc::{QcIssue, QcProfile, QcReport, QcSeverity, check_qc};
 pub use richtext::{RichText, Span, TextStyle};
 pub use rtl::{BidiMode, DetectedScript};
 pub use search::{SearchMatch, SearchOptions};
 pub use sync::LinearSync;
+pub use text_length::{
+    TextLengthStrategy, calculate_length, chars_per_second_with, is_cjk_char, max_line_length_with,
+};
 pub use time::{FrameRate, Timestamp};

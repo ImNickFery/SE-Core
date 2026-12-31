@@ -256,6 +256,9 @@ impl Color {
     pub fn parse(input: &str) -> Option<Self> {
         let s = input.trim();
         if let Some(hex) = s.strip_prefix('#') {
+            if !hex.is_ascii() {
+                return None;
+            }
             return match hex.len() {
                 3 => {
                     let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;

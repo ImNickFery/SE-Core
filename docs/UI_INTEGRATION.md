@@ -111,9 +111,11 @@ subcore_session_free(s);
 ## 5. JSON-RPC 2.0 Method Reference
 
 - **Meta:** `engine.info`, `formats.list`, `fix.rules`, `qc.profiles`
-- **Documents:** `doc.open_text`, `doc.open_file`, `doc.list`, `doc.get` (supports `offset` + `limit` pagination), `doc.save_text`, `doc.save_file`, `doc.close`
+- **Documents & Diff:** `doc.open_text`, `doc.open_file`, `doc.list`, `doc.get` (supports `offset` + `limit` pagination), `doc.save_text`, `doc.save_file`, `doc.close`, `doc.diff`
 - **Interactive Editing & History:** `cue.update`, `cue.insert`, `cue.delete`, `cue.split`, `cue.merge`, `doc.undo`, `doc.redo`
-- **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check`
+- **Language & Formatting:** `lang.detect`, `fmt.remove`, `fmt.colors_to_dialog`, `fmt.convert_actors`
+- **Tools & Conversion:** `tools.sort`, `tools.unbreak`, `tools.fix_duration_limits`, `tools.remove_hi`, `tools.webvtt_to_assa`
+- **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check` (supports `netflix-cjk` & `length_strategy`)
 - **Sync:** `sync.shift`, `sync.change_fps`, `sync.linear`
 - **Search:** `search.find`, `search.replace`
-- **Containers (zero FFmpeg):** `container.tracks`, `container.extract`
+- **Containers & Media (zero FFmpeg):** `container.tracks`, `container.extract`, `media.movie_hash`

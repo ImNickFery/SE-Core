@@ -32,6 +32,11 @@ fn main() -> ExitCode {
         "replace" => cmd_replace(&reg, &args[1..]),
         "tracks" => cmd_tracks(&args[1..]),
         "extract" => cmd_extract(&reg, &args[1..]),
+        "detect-lang" => cmd_detect_lang(&reg, &args[1..]),
+        "diff" => cmd_diff(&reg, &args[1..]),
+        "movie-hash" => cmd_movie_hash(&args[1..]),
+        "strip-formatting" => cmd_strip_formatting(&reg, &args[1..]),
+        "sort" => cmd_sort(&reg, &args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -55,12 +60,17 @@ USAGE:
   subtool info <input>
   subtool convert <input> <output> [--format ID] [--encoding ENC] [--fps FPS] [--crlf]
   subtool fix <input> <output> [--rules RULE1,RULE2] [--dry-run] [--bidi strip|rle|isolate|rlm] [--persian-digits]
-  subtool qc <input> [--profile netflix-en|netflix-fa|bbc|ebu]
+  subtool qc <input> [--profile netflix-en|netflix-fa|netflix-cjk|bbc|ebu]
   subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
   subtool replace <input> <output> <find> <replace> [--case-sensitive] [--whole-word]
-  subtool tracks <video.mkv|video.mp4>
+  subtool tracks <video.mkv|video.mp4|video.ts>
   subtool extract <video.mkv|video.mp4> <output> [--track N]
+  subtool detect-lang <input>
+  subtool diff <file_a> <file_b>
+  subtool movie-hash <video>
+  subtool strip-formatting <input> <output> [--rules all|italic,bold,color,alignment,...]
+  subtool sort <input> <output> [--by start|end|duration|text|lines|cps|cpl|style|actor] [--desc]
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -405,6 +415,117 @@ fn cmd_extract(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
         sub.len(),
         args[1]
     );
+    Ok(())
+}
+
+fn cmd_detect_lang(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("missing <input> path")?;
+    let rep = reg
+        .parse_file(Path::new(path), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let from_file = subcore::detect_language_from_filename(path);
+    match subcore::detect_language_from_subtitle(&rep.subtitle) {
+        Some(d) => {
+            println!(
+                "Language: {} ({} / {}) | RTL: {} | Confidence: {:.0}%",
+                d.info.name,
+                d.info.iso639_1,
+                d.info.iso639_2,
+                d.info.is_rtl,
+                d.confidence * 100.0
+            );
+        }
+        None => {
+            if let Some(f) = from_file {
+                println!(
+                    "Language (from filename): {} ({} / {}) | RTL: {}",
+                    f.name, f.iso639_1, f.iso639_2, f.is_rtl
+                );
+            } else {
+                println!("Language: unknown");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cmd_diff(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool diff <file_a> <file_b>".into());
+    }
+    let a = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let b = reg
+        .parse_file(Path::new(&args[1]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let d = subcore::diff_subtitles(&a.subtitle, &b.subtitle);
+    println!(
+        "Unchanged: {} | Modified: {} | Added: {} | Removed: {}",
+        d.unchanged, d.modified, d.added, d.removed
+    );
+    Ok(())
+}
+
+fn cmd_movie_hash(args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("missing <video> path")?;
+    let hash = subcore::movie_hash_file(Path::new(path)).map_err(|e| e.to_string())?;
+    println!("{hash}");
+    Ok(())
+}
+
+fn cmd_strip_formatting(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool strip-formatting <input> <output> [--rules all|italic,color,...]".into());
+    }
+    let mut rules_s = "all";
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--rules" && i + 1 < args.len() {
+            rules_s = &args[i + 1];
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let flags = subcore::RemoveFormattingFlags::parse_list(rules_s);
+    let n = subcore::remove_formatting_subtitle(&mut rep.subtitle, flags);
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Stripped formatting on {n} cue(s) -> {}", args[1]);
+    Ok(())
+}
+
+fn cmd_sort(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool sort <input> <output> [--by start|end|duration|text|lines|cps|cpl|style|actor] [--desc]".into());
+    }
+    let mut by_s = "start";
+    let mut desc = false;
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--by" && i + 1 < args.len() {
+            by_s = &args[i + 1];
+            i += 2;
+        } else if args[i] == "--desc" {
+            desc = true;
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    let by = subcore::tools::SortBy::parse(by_s)
+        .ok_or_else(|| format!("unknown sort key: {by_s}"))?;
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    subcore::tools::sort_cues(&mut rep.subtitle, by, desc);
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Sorted {} cue(s) by {by_s} -> {}", rep.subtitle.len(), args[1]);
     Ok(())
 }
 

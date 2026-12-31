@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-73%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-80%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -139,7 +139,15 @@ flowchart LR
 - **حروف بزرگ/کوچک و OCR:** `FixOcrCommonErrors`، `FixCasing`، `FixAloneLowercaseI`، `FixUppercaseIInsideWords`، `FixStartWithUppercaseLetterAfterParagraph`، `FixStartWithUppercaseLetterAfterPeriodInsideParagraph`، `FixStartWithUppercaseLetterAfterColon`، `RemoveSpaceBetweenNumbers`
 - **تگ‌ها، SDH، فارسی/RTL و زمان‌بندی:** `FixUnbalancedTags`، `RemoveHearingImpaired`، `FixMusicNotation`، `FixPersianText`، `FixRtlBiDi`، `FixShortDisplayTimes`، `FixLongDisplayTimes`، `FixOverlappingTimecodes`، `FixShortGaps`، `MergeSameTimeCodes`، `TrimLines`، `FixDuplicateSpaces`
 
-**پروفایل‌های QC آماده (`subcore::qc`):** `netflix-en`، `netflix-fa`، `bbc`، `ebu`.
+**پروفایل‌های QC آماده (`subcore::qc`):** `netflix-en`، `netflix-fa` (با نادیده گرفتن اعراب و کشیده)، `netflix-cjk` (عرض دوبرابر CJK)، `bbc` و `ebu`.
+
+**ماژول‌های تکمیلی هسته (الهام‌گرفته از `libse`):**
+- **محاسبه‌گر چنداستراتژی طول متن (`subcore::text_length`):** `All`، `NoSpace`، `NoSpaceOrPunctuation`، `Cjk` (مطابق `CalcCjkTest`)، `CjkNoSpace`، `IgnoreArabicDiacritics` و `IncludeCompositionCharacters`
+- **تشخیص خودکار زبان (`subcore::language`):** تشخیص ۲۲ زبان از متن، استخراج زبان از نام فایل (`Movie.fa.forced.srt`) و تبدیل ISO-639-1 ↔ ISO-639-2
+- **فرمت‌دهی، گویندگان و مقایسه (`subcore::formatting`):** حذف انتخابی فرمت (`RemoveFormattingFlags` با حفظ `{\pos}` در حالت‌های جزئی)، تبدیل رنگ گویندگان به دیالوگ (`convert_colors_to_dialog`)، مبدل `ActorConverter` و مقایسهٔ دو زیرنویس (`diff_subtitles`)
+- **مبدل غنی (`subcore::converter`):** تبدیل کامل `WebVTT` (قوانین CSS `::cue`، تگ‌های `<c.class>` و موقعیت) به `ASS` (`webvtt_to_assa`)
+- **هش ویدیو (`subcore::hash`):** الگوریتم استاندارد ۶۴ بیتی **OpenSubtitles `MovieHasher`** (استریمینگ ۱۲۸ KB) و `MurmurHash3`
+- **ابزارهای ویرایش (`subcore::tools`):** مرتب‌سازی (`sort_cues` بر ۹ معیار)، `fix_duration_limits`، `unbreak_lines`، حذف انتخابی SDH/HI (`remove_text_for_hi`)، `split_long_lines`، `move_word_up`/`down`، `resample_ass_resolution` و `beautify_timecodes`
 
 ---
 
@@ -203,7 +211,7 @@ cargo build --release --workspace
 
 **وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
 - **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
-- **تست‌ها:** **۷۳ تست موفق** (۶۱ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+- **تست‌ها:** **۸۰ تست موفق** (۶۸ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
 - **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
 > **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.

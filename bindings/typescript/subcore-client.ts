@@ -237,8 +237,20 @@ export class SubcoreClient {
     return this.call<FixResult>("fix.apply", { doc_id, ...opts });
   }
 
-  checkQc(doc_id: number, profile: "netflix-en" | "netflix-fa" | "bbc" | "ebu" = "netflix-en") {
-    return this.call<QcResult>("qc.check", { doc_id, profile });
+  checkQc(
+    doc_id: number,
+    profile: "netflix-en" | "netflix-fa" | "netflix-cjk" | "bbc" | "ebu" = "netflix-en",
+    length_strategy?:
+      | "all"
+      | "no-space"
+      | "no-space-or-punctuation"
+      | "cjk"
+      | "cjk-no-space"
+      | "ignore-arabic-diacritics"
+      | "ignore-arabic-diacritics-no-space"
+      | "include-composition"
+  ) {
+    return this.call<QcResult>("qc.check", { doc_id, profile, length_strategy });
   }
 
   shiftAll(doc_id: number, shift_ms: number) {
@@ -284,5 +296,105 @@ export class SubcoreClient {
 
   extractContainerTrack(path: string, track: number) {
     return this.call<{ doc_id: number; cue_count: number }>("container.extract", { path, track });
+  }
+
+  detectLanguage(params: { doc_id?: number; text?: string; filename?: string }) {
+    return this.call<{
+      iso639_1: string;
+      iso639_2: string;
+      name: string;
+      is_rtl: boolean;
+      confidence_pct: number;
+    } | null>("lang.detect", params);
+  }
+
+  removeFormatting(doc_id: number, rules = "all") {
+    return this.call<{ changed_cues: number }>("fmt.remove", { doc_id, rules });
+  }
+
+  colorsToDialog(doc_id: number, dash_on_first = true) {
+    return this.call<{ changed_cues: number }>("fmt.colors_to_dialog", { doc_id, dash_on_first });
+  }
+
+  convertActors(
+    doc_id: number,
+    source: "square" | "parens" | "colon" | "actor",
+    target: "square" | "parens" | "colon" | "actor" | "strip",
+    casing: "keep" | "upper" | "lower" | "title" = "keep"
+  ) {
+    return this.call<{ changed_cues: number; actors: string[] }>("fmt.convert_actors", {
+      doc_id,
+      source,
+      target,
+      casing,
+    });
+  }
+
+  sortCues(
+    doc_id: number,
+    by: "start" | "end" | "duration" | "text" | "lines" | "cps" | "cpl" | "style" | "actor" = "start",
+    descending = false
+  ) {
+    return this.call<{ sorted: boolean }>("tools.sort", { doc_id, by, descending });
+  }
+
+  unbreakLines(doc_id: number, max_len = 42) {
+    return this.call<{ changed_cues: number }>("tools.unbreak", { doc_id, max_len });
+  }
+
+  fixDurationLimits(doc_id: number, min_ms = 1000, max_ms = 7000, min_gap_ms = 40) {
+    return this.call<{ changed_cues: number }>("tools.fix_duration_limits", {
+      doc_id,
+      min_ms,
+      max_ms,
+      min_gap_ms,
+    });
+  }
+
+  removeHi(
+    doc_id: number,
+    opts?: {
+      square_brackets?: boolean;
+      parentheses?: boolean;
+      music_lines?: boolean;
+      speaker_colon?: boolean;
+      only_uppercase_speakers?: boolean;
+      interjections?: boolean;
+      remove_empty_cues?: boolean;
+    }
+  ) {
+    return this.call<{ changed_cues: number; cue_count: number }>("tools.remove_hi", {
+      doc_id,
+      ...opts,
+    });
+  }
+
+  webvttToAssa(doc_id: number, width = 1920, height = 1080) {
+    return this.call<{ style_count: number; cue_count: number }>("tools.webvtt_to_assa", {
+      doc_id,
+      width,
+      height,
+    });
+  }
+
+  diffDocs(doc_a: number, doc_b: number) {
+    return this.call<{
+      unchanged: number;
+      modified: number;
+      added: number;
+      removed: number;
+      differences: Array<{
+        index: number;
+        kind: "modified" | "added" | "removed";
+        text_changed: boolean;
+        timing_changed: boolean;
+        left: SubCue | null;
+        right: SubCue | null;
+      }>;
+    }>("doc.diff", { doc_a, doc_b });
+  }
+
+  movieHash(path: string) {
+    return this.call<{ hash: string }>("media.movie_hash", { path });
   }
 }

@@ -103,6 +103,12 @@ jobs:
           echo "=== replace ==="
           "$BIN" replace "$WORK/en.fixed.srt" "$WORK/rep.srt" "world" "universe" --whole-word
 
+          echo "=== detect-lang / diff / strip-formatting / sort ==="
+          "$BIN" detect-lang "$WORK/fa.fixed.srt" | grep -q "Persian"
+          "$BIN" diff "$WORK/en.fixed.srt" "$WORK/rep.srt" | grep -q "Modified: 1"
+          "$BIN" strip-formatting "$WORK/en.fixed.srt" "$WORK/plain.srt" --rules italic
+          "$BIN" sort "$WORK/en.fixed.srt" "$WORK/sorted.srt" --by duration --desc
+
           echo "=== serve (JSON-RPC 2.0 stdio UI bridge) ==="
           printf '{"jsonrpc":"2.0","id":1,"method":"engine.info"}\n{"jsonrpc":"2.0","id":2,"method":"formats.list"}\n' \
             | "$BIN" serve | tee "$WORK/rpc.out"
