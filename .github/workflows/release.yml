@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create/update (e.g. v0.1.1)"
+        description: "Release tag to create/update (e.g. v0.1.2)"
         required: true
-        default: "v0.1.1"
+        default: "v0.1.2"
 
 permissions:
   contents: write
@@ -19,6 +19,25 @@ env:
   RUST_VERSION: "1.101.0"
 
 jobs:
+  verify:
+    name: Quality Gate (Clippy & 147 Tests)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --component clippy
+          rustup default "${RUST_VERSION}"
+
+      - name: Strict Clippy & Full Test Suite
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --all-targets
+          cargo test --workspace --doc
+
   build:
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -247,7 +266,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -282,7 +301,16 @@ jobs:
           NOTES=$(cat <<EOF
           ## SE-Core ${TAG} — Prebuilt Binaries (16 Targets)
 
-          Zero-dependency, pure-Rust subtitle engine (Edition 2024, Rust ${RUST_VERSION}).
+          Zero-dependency, pure-Rust subtitle processing engine (Edition 2024, Rust ${RUST_VERSION}, \`opt-level=3\`, thin LTO, \`#![forbid(unsafe_code)]\` core, 147 passing tests, 0 Clippy warnings).
+
+          ### Highlights in ${TAG}
+          - **Linear-Time Regex & Multiple Replace:** ReDoS-proof \`O(N·M)\` PikeVM NFA (\`\\p{Arabic}\`, named groups, variable-length lookahead/lookbehind, Perl case escapes \`\\u \\l \\U \\L \\E\` w/ ASS \`{\\u1}\` guard) + Subtitle Edit XML \`MultipleReplaceSet\`.
+          - **Selection Scope, Bookmarks & Comments:** composable \`CueSelection\`, atomic bulk editing, and \`F2\`/\`Shift+F2\` wrap-around bookmark navigation.
+          - **Advanced Synchronization:** multi-anchor \`PiecewiseSync\` (w/ commercial-break duration guard) & 3-stage language-agnostic \`sync_via_other_subtitle\` (FPS drift + mid-movie cut detection).
+          - **Advanced ASS / SSA Engine:** paren-aware tag AST (\`\\t(...)\`/\`\\clip(...)\`), inline comment-block stripping, \`font_scale_runs\`, full resolution resampler (incl. \`\\p1..\` vector drawings & libass 0.17+ \`LayoutResX\`/\`LayoutResY\`), karaoke (\`\\k\`/\`\\kf\`/\`\\ko\`/\`\\K\`), Style Manager, and clean \`ASS → SRT/HTML\`.
+          - **Persian ZWNJ/Orthography & \`OcrFixEngine\`:** tag/URL/Latin-digit-safe Persian normalizer (Presentation Forms, false-positive guards, joined verb splitting) + 7-section Subtitle Edit \`<OCRFixReplaceList>\` XML, dictionary-guided partial fixes, contextual \`I\`/\`l\`/\`1\`/\`0\` disambiguation, and OCR-weighted Damerau-Levenshtein suggestions.
+          - **DVB Teletext, MPEG-PS/VOB & Batch Convert:** ETS 300 706 / EN 300 472 Teletext decoder & encoder (Hamming 8/4 & 24/18, Level 1 & 2.5 CLUTs, X/26 G2 & diacritics, TS 33-bit PTS wrap), pure-Rust MPEG-PS/DVD VOB demuxer + \`decode_vob_stream\`, and recursive multi-stage \`Batch Convert\` pipeline.
+          - **Dictionaries, Merge, Translation, Media & New Codecs (30 total):** DaVinci EDL, Apple iTT, MP4 \`elst\` & fragmented DASH, PGS PTS frame-rate detector, WAV waveform & energy VAD, shot changes, and 70+ JSON-RPC 2.0 UI bridge methods.
 
           ### Naming Convention
           \`se-core-${TAG}-<target-triple>.tar.gz\` (Linux / macOS / Android / WebAssembly)
