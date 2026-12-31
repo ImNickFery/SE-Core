@@ -302,13 +302,14 @@ fn split_protected_pieces(line: &str) -> Vec<TextPiece<'_>> {
             plain_start = end;
             continue;
         }
-        // 4. URLs (`http://`, `https://`, `www.`)
-        let rest = &line[i..];
-        if (rest.starts_with("http://")
-            || rest.starts_with("https://")
-            || rest.starts_with("www."))
+        // 4. URLs (`http://`, `https://`, `www.`) — only check at ASCII `h`/`w` (guaranteed char boundary)
+        if matches!(bytes[i], b'h' | b'w')
             && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && (line[i..].starts_with("http://")
+                || line[i..].starts_with("https://")
+                || line[i..].starts_with("www."))
         {
+            let rest = &line[i..];
             if i > plain_start {
                 pieces.push(TextPiece::Plain(&line[plain_start..i]));
             }
