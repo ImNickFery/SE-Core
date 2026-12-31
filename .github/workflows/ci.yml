@@ -74,9 +74,11 @@ jobs:
           echo "=== info ==="
           "$BIN" info "$WORK/fa.srt"
 
-          echo "=== fix EN (dry-run + real) ==="
+          echo "=== fix EN (dry-run + --select + real) ==="
           "$BIN" fix "$WORK/en.srt" "$WORK/en.fixed.srt" --dry-run
+          "$BIN" fix "$WORK/en.srt" "$WORK/en.sel.srt" --select 1 --dry-run
           "$BIN" fix "$WORK/en.srt" "$WORK/en.fixed.srt"
+          "$BIN" strip-comments "$WORK/en.fixed.srt" "$WORK/en.nocomments.srt"
 
           echo "=== fix FA (persian + bidi rle) ==="
           "$BIN" fix "$WORK/fa.srt" "$WORK/fa.fixed.srt" --rules persian,rtl-bidi --bidi rle --persian-digits

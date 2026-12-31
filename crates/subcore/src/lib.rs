@@ -42,6 +42,7 @@ pub mod regex;
 pub mod richtext;
 pub mod rtl;
 pub mod search;
+pub mod selection;
 pub mod sync;
 pub mod text_length;
 pub mod time;
@@ -93,6 +94,15 @@ pub use richtext::{RichText, Span, TextStyle};
 pub use rtl::{BidiMode, DetectedScript};
 pub use search::{
     RegexSearchMatch, RegexSearchOptions, SearchMatch, SearchOptions, find_regex, replace_regex,
+};
+pub use selection::{
+    BookmarkEntry, CueSelection, DurationAdjustMode, MergeSelectionMode, adjust_duration_selected,
+    apply_dialogue_style_selected, apply_fixes_selected, apply_multiple_replace_selected,
+    auto_break_selected, change_casing_selected, clear_all_bookmarks, cue_matches_filter,
+    delete_selected, duplicate_selected, export_bookmarks_text, extract_selected, list_bookmarks,
+    merge_selected, next_bookmark, prev_bookmark, remove_formatting_selected, set_actor_selected,
+    set_bookmark_selected, set_comment_selected, set_style_selected, shift_selected,
+    strip_comments, toggle_bookmark_selected, toggle_comment_selected, unbreak_selected,
 };
 pub use sync::LinearSync;
 pub use text_length::{

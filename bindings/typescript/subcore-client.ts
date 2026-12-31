@@ -35,6 +35,28 @@ export interface SubCue {
   actor: string | null;
   style: string | null;
   settings: string | null;
+  is_comment: boolean;
+  bookmark: string | null;
+}
+
+export interface SelectionSpec {
+  indices?: number[];
+  range?: { start: number; end: number };
+  time_range_us?: { start: number; end: number };
+  filter?: "all" | "bookmarked" | "comments" | "non_comments";
+  style_filter?: string;
+  actor_filter?: string;
+  invert?: boolean;
+}
+
+export interface BookmarkItem {
+  index: number;
+  number: number;
+  id: number;
+  start_us: number;
+  end_us: number;
+  text: string;
+  note: string;
 }
 
 export interface OpenDocSummary {
@@ -176,7 +198,17 @@ export class SubcoreClient {
   updateCue(
     doc_id: number,
     index: number,
-    patch: { start_us?: number; end_us?: number; text?: string; actor?: string; style?: string }
+    patch: {
+      start_us?: number;
+      end_us?: number;
+      text?: string;
+      actor?: string;
+      style?: string;
+      is_comment?: boolean;
+      bookmark?: string | null;
+      layer?: number;
+      effect?: string;
+    }
   ) {
     return this.call<{ cue: SubCue; can_undo: boolean }>("cue.update", { doc_id, index, ...patch });
   }
@@ -225,14 +257,24 @@ export class SubcoreClient {
 
   previewFixes(
     doc_id: number,
-    opts?: { rules?: string[]; bidi?: "strip" | "rle" | "isolate" | "rlm"; persian_digits?: boolean }
+    opts?: {
+      rules?: string[];
+      bidi?: "strip" | "rle" | "isolate" | "rlm";
+      persian_digits?: boolean;
+      selection?: SelectionSpec | string;
+    }
   ) {
     return this.call<FixResult>("fix.preview", { doc_id, ...opts });
   }
 
   applyFixes(
     doc_id: number,
-    opts?: { rules?: string[]; bidi?: "strip" | "rle" | "isolate" | "rlm"; persian_digits?: boolean }
+    opts?: {
+      rules?: string[];
+      bidi?: "strip" | "rle" | "isolate" | "rlm";
+      persian_digits?: boolean;
+      selection?: SelectionSpec | string;
+    }
   ) {
     return this.call<FixResult>("fix.apply", { doc_id, ...opts });
   }
@@ -580,5 +622,118 @@ export class SubcoreClient {
       text,
       fps,
     });
+  }
+
+  resolveSelection(doc_id: number, selection: SelectionSpec | string) {
+    return this.call<{ count: number; indices: number[] }>("selection.resolve", {
+      doc_id,
+      selection,
+    });
+  }
+
+  deleteSelection(doc_id: number, selection: SelectionSpec | string) {
+    return this.call<{ deleted: number; cue_count: number }>("selection.delete", {
+      doc_id,
+      selection,
+    });
+  }
+
+  duplicateSelection(doc_id: number, selection: SelectionSpec | string) {
+    return this.call<{ duplicated: number; cue_count: number }>("selection.duplicate", {
+      doc_id,
+      selection,
+    });
+  }
+
+  mergeSelection(
+    doc_id: number,
+    selection: SelectionSpec | string,
+    opts?: { mode?: "all" | "contiguous"; as_dialogue?: boolean }
+  ) {
+    return this.call<{ merged_away: number; cue_count: number }>("selection.merge", {
+      doc_id,
+      selection,
+      ...opts,
+    });
+  }
+
+  shiftSelection(doc_id: number, selection: SelectionSpec | string, shift_ms: number) {
+    return this.call<{ shifted_ms: number; affected_cues: number }>("selection.shift", {
+      doc_id,
+      selection,
+      shift_ms,
+    });
+  }
+
+  adjustDurationSelection(
+    doc_id: number,
+    selection: SelectionSpec | string,
+    opts:
+      | { mode: "add" | "fixed"; value_ms: number; avoid_overlap?: boolean; min_gap_ms?: number }
+      | { mode: "percent"; percent: number; avoid_overlap?: boolean; min_gap_ms?: number }
+      | {
+          mode: "cps";
+          cps?: number;
+          min_ms?: number;
+          max_ms?: number;
+          avoid_overlap?: boolean;
+          min_gap_ms?: number;
+        }
+  ) {
+    return this.call<{ changed_cues: number }>("selection.adjust_duration", {
+      doc_id,
+      selection,
+      ...opts,
+    });
+  }
+
+  setSelectionMeta(
+    doc_id: number,
+    selection: SelectionSpec | string,
+    patch: {
+      style?: string | null;
+      actor?: string | null;
+      is_comment?: boolean;
+      toggle_comment?: boolean;
+      bookmark?: string | null;
+      toggle_bookmark?: boolean;
+      default_note?: string;
+    }
+  ) {
+    return this.call<{ changed_fields: number }>("selection.set_meta", {
+      doc_id,
+      selection,
+      ...patch,
+    });
+  }
+
+  extractSelection(doc_id: number, selection: SelectionSpec | string) {
+    return this.call<{ doc_id: number; cue_count: number }>("selection.extract", {
+      doc_id,
+      selection,
+    });
+  }
+
+  listBookmarks(doc_id: number) {
+    return this.call<{ count: number; bookmarks: BookmarkItem[] }>("bookmark.list", { doc_id });
+  }
+
+  setBookmark(
+    doc_id: number,
+    opts: { index?: number; selection?: SelectionSpec | string; note?: string | null; toggle?: boolean; clear?: boolean }
+  ) {
+    return this.call<{ affected_cues: number }>("bookmark.set", { doc_id, ...opts });
+  }
+
+  navigateBookmark(
+    doc_id: number,
+    from_index: number,
+    direction: "next" | "prev" = "next",
+    wrap = true
+  ) {
+    return this.call<{ found: boolean; index: number | null; cue: SubCue | null }>(
+      "bookmark.navigate",
+      { doc_id, from_index, direction, wrap }
+    );
   }
 }

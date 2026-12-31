@@ -18,7 +18,7 @@ use crate::dictionaries::{
     AbbreviationList, CasingMode, DialogueStyle, NameList, apply_dialogue_style, change_casing,
 };
 use crate::encoding::Encoding;
-use crate::fix::{FixOptions, FixRule, apply_fixes};
+use crate::fix::{FixOptions, FixRule};
 use crate::formats::{FormatRegistry, ParseOptions, SaveOptions};
 use crate::formatting::{
     ActorCasing, ActorSource, ActorTarget, DiffKind, RemoveFormattingFlags, convert_actors,
@@ -38,6 +38,14 @@ use crate::ops::{merge_cues, split_cue};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
 use crate::rtl::BidiMode;
 use crate::search::{RegexSearchOptions, SearchOptions, find_all, find_regex, replace_all, replace_regex};
+use crate::selection::{
+    CueSelection, DurationAdjustMode, MergeSelectionMode, adjust_duration_selected,
+    apply_dialogue_style_selected, apply_fixes_selected, apply_multiple_replace_selected,
+    change_casing_selected, cue_matches_filter, delete_selected, duplicate_selected,
+    extract_selected, list_bookmarks, merge_selected, next_bookmark, prev_bookmark,
+    remove_formatting_selected, set_actor_selected, set_bookmark_selected, set_comment_selected,
+    set_style_selected, shift_selected, toggle_bookmark_selected, toggle_comment_selected,
+};
 use crate::sync::{LinearSync, change_frame_rate, shift_all};
 use crate::text_length::TextLengthStrategy;
 use crate::time::{FrameRate, Timestamp};
@@ -204,6 +212,17 @@ impl SessionHost {
             "media.movie_hash" => cmd_media_movie_hash(p),
             "media.waveform" => cmd_media_waveform(p),
             "media.shot_changes" => cmd_media_shot_changes(p),
+            "selection.resolve" => self.cmd_selection_resolve(p),
+            "selection.delete" => self.cmd_selection_delete(p),
+            "selection.duplicate" => self.cmd_selection_duplicate(p),
+            "selection.merge" => self.cmd_selection_merge(p),
+            "selection.shift" => self.cmd_selection_shift(p),
+            "selection.adjust_duration" => self.cmd_selection_adjust_duration(p),
+            "selection.set_meta" => self.cmd_selection_set_meta(p),
+            "selection.extract" => self.cmd_selection_extract(p),
+            "bookmark.list" => self.cmd_bookmark_list(p),
+            "bookmark.set" => self.cmd_bookmark_set(p),
+            "bookmark.navigate" => self.cmd_bookmark_navigate(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -244,6 +263,8 @@ impl SessionHost {
                     Json::str("shot_changes"),
                     Json::str("regex_engine"),
                     Json::str("multiple_replace"),
+                    Json::str("selection_scope"),
+                    Json::str("bookmarks_comments"),
                 ]),
             ),
         ])
@@ -371,13 +392,18 @@ impl SessionHost {
 
     fn cmd_get(&self, p: &[(String, Json)]) -> RpcResult<Json> {
         let doc = self.get_doc(req_u64(p, "doc_id")?)?;
-        let total = doc.subtitle.cues.len();
-        let offset = opt_u64(p, "offset").unwrap_or(0) as usize;
-        let limit = opt_u64(p, "limit").map(|v| v as usize).unwrap_or(total);
-        let cues: Vec<Json> = doc
+        let filter = opt_str(p, "filter").unwrap_or("all");
+        let filtered: Vec<&Cue> = doc
             .subtitle
             .cues
             .iter()
+            .filter(|c| cue_matches_filter(c, filter))
+            .collect();
+        let total = filtered.len();
+        let offset = opt_u64(p, "offset").unwrap_or(0) as usize;
+        let limit = opt_u64(p, "limit").map(|v| v as usize).unwrap_or(total);
+        let cues: Vec<Json> = filtered
+            .into_iter()
             .skip(offset)
             .take(limit)
             .map(cue_to_json)
@@ -472,6 +498,14 @@ impl SessionHost {
         let text = opt_str(p, "text").map(str::to_string);
         let actor = opt_str(p, "actor").map(str::to_string);
         let style = opt_str(p, "style").map(str::to_string);
+        let is_comment = opt_bool(p, "is_comment");
+        let layer = opt_i64(p, "layer").map(|v| v as i32);
+        let effect = opt_str(p, "effect").map(str::to_string);
+        let bookmark_patch: Option<Option<String>> = obj_get(p, "bookmark").map(|v| match v {
+            Json::Null => None,
+            Json::Str(s) => Some(s.clone()),
+            _ => Some(String::new()),
+        });
 
         doc.history.execute("cue.update", &mut doc.subtitle, |s| {
             let c = &mut s.cues[index];
@@ -489,6 +523,18 @@ impl SessionHost {
             }
             if let Some(st) = style {
                 c.style = if st.is_empty() { None } else { Some(st) };
+            }
+            if let Some(ic) = is_comment {
+                c.is_comment = ic;
+            }
+            if let Some(ly) = layer {
+                c.layer = ly;
+            }
+            if let Some(eff) = effect {
+                c.effect = if eff.is_empty() { None } else { Some(eff) };
+            }
+            if let Some(bm) = bookmark_patch {
+                c.bookmark = bm;
             }
         });
         doc.dirty = true;
@@ -627,12 +673,15 @@ impl SessionHost {
             ..Default::default()
         };
 
+        let sel = parse_optional_selection(p)?;
         let report = if dry_run {
-            apply_fixes(&mut doc.subtitle, &opts)
+            apply_fixes_selected(&mut doc.subtitle, &sel, &opts)
         } else {
             let rep = doc
                 .history
-                .execute("fix.apply", &mut doc.subtitle, |s| apply_fixes(s, &opts));
+                .execute("fix.apply", &mut doc.subtitle, |s| {
+                    apply_fixes_selected(s, &sel, &opts)
+                });
             if rep.total_changes() > 0 {
                 doc.dirty = true;
             }
@@ -696,13 +745,24 @@ impl SessionHost {
     }
 
     fn cmd_sync_shift(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
         let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
         let shift_ms = req_i64(p, "shift_ms")?;
-        doc.history.execute("sync.shift", &mut doc.subtitle, |s| {
-            shift_all(s, Timestamp::from_millis(shift_ms));
+        let count = doc.history.execute("sync.shift", &mut doc.subtitle, |s| {
+            if matches!(sel, CueSelection::All) {
+                shift_all(s, Timestamp::from_millis(shift_ms));
+                s.cues.len()
+            } else {
+                shift_selected(s, &sel, Timestamp::from_millis(shift_ms))
+            }
         });
-        doc.dirty = true;
-        Ok(jobj(vec![("shifted_ms", Json::int(shift_ms))]))
+        if count > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("shifted_ms", Json::int(shift_ms)),
+            ("affected_cues", Json::int(count as i64)),
+        ]))
     }
 
     fn cmd_sync_change_fps(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
@@ -890,18 +950,20 @@ impl SessionHost {
             ));
         };
 
+        let sel = parse_optional_selection(p)?;
         let doc = self.get_doc_mut(doc_id)?;
         let report = if dry_run {
-            set.apply(&mut doc.subtitle, true)
+            apply_multiple_replace_selected(&mut doc.subtitle, &sel, &set, true)
                 .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?
         } else {
             // Validate dry-run first so invalid regex does not pollute Undo history.
-            let _ = set
-                .apply(&mut doc.subtitle, true)
+            let _ = apply_multiple_replace_selected(&mut doc.subtitle, &sel, &set, true)
                 .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
             let rep = doc
                 .history
-                .execute("replace.multiple", &mut doc.subtitle, |s| set.apply(s, false))
+                .execute("replace.multiple", &mut doc.subtitle, |s| {
+                    apply_multiple_replace_selected(s, &sel, &set, false)
+                })
                 .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
             if rep.cues_changed > 0 {
                 doc.dirty = true;
@@ -1000,13 +1062,18 @@ impl SessionHost {
     }
 
     fn cmd_fmt_remove(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
         let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
         let rules = opt_str(p, "rules").unwrap_or("all");
         let flags = RemoveFormattingFlags::parse_list(rules);
         let changed = doc
             .history
             .execute("fmt.remove", &mut doc.subtitle, |s| {
-                remove_formatting_subtitle(s, flags)
+                if matches!(sel, CueSelection::All) {
+                    remove_formatting_subtitle(s, flags)
+                } else {
+                    remove_formatting_selected(s, &sel, flags)
+                }
             });
         if changed > 0 {
             doc.dirty = true;
@@ -1166,6 +1233,7 @@ impl SessionHost {
     }
 
     fn cmd_tools_change_casing(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
         let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
         let mode_s = opt_str(p, "mode").unwrap_or("normal");
         let mode = CasingMode::parse(mode_s)
@@ -1182,7 +1250,11 @@ impl SessionHost {
         let changed = doc
             .history
             .execute("tools.change_casing", &mut doc.subtitle, |s| {
-                change_casing(s, mode, &names, &abbrevs)
+                if matches!(sel, CueSelection::All) {
+                    change_casing(s, mode, &names, &abbrevs)
+                } else {
+                    change_casing_selected(s, &sel, mode, &names, &abbrevs)
+                }
             });
         if changed > 0 {
             doc.dirty = true;
@@ -1191,6 +1263,7 @@ impl SessionHost {
     }
 
     fn cmd_tools_dialog_style(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
         let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
         let style_s = opt_str(p, "style").unwrap_or("both-space");
         let style = DialogueStyle::parse(style_s)
@@ -1198,7 +1271,11 @@ impl SessionHost {
         let changed = doc
             .history
             .execute("tools.dialog_style", &mut doc.subtitle, |s| {
-                apply_dialogue_style(s, style)
+                if matches!(sel, CueSelection::All) {
+                    apply_dialogue_style(s, style)
+                } else {
+                    apply_dialogue_style_selected(s, &sel, style)
+                }
             });
         if changed > 0 {
             doc.dirty = true;
@@ -1422,6 +1499,279 @@ impl SessionHost {
         ]))
     }
 
+    fn cmd_selection_resolve(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let sel = parse_optional_selection(p)?;
+        let indices = sel.resolve(&doc.subtitle);
+        Ok(jobj(vec![
+            ("count", Json::int(indices.len() as i64)),
+            (
+                "indices",
+                Json::Arr(indices.into_iter().map(|i| Json::int(i as i64)).collect()),
+            ),
+        ]))
+    }
+
+    fn cmd_selection_delete(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let removed = doc
+            .history
+            .execute("selection.delete", &mut doc.subtitle, |s| {
+                delete_selected(s, &sel)
+            });
+        if removed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("deleted", Json::int(removed as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_selection_duplicate(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let added = doc
+            .history
+            .execute("selection.duplicate", &mut doc.subtitle, |s| {
+                duplicate_selected(s, &sel)
+            });
+        if added > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("duplicated", Json::int(added as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_selection_merge(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let mode = match opt_str(p, "mode").unwrap_or("all") {
+            "contiguous" | "runs" | "contiguous-runs" => MergeSelectionMode::ContiguousRuns,
+            _ => MergeSelectionMode::AllIntoOne,
+        };
+        let as_dialogue = opt_bool(p, "as_dialogue").unwrap_or(false);
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        if sel.resolve(&doc.subtitle).len() < 2 {
+            return Err((
+                ERR_INVALID_PARAMS,
+                "selection.merge requires at least 2 selected cues".into(),
+            ));
+        }
+        let merged = doc
+            .history
+            .execute("selection.merge", &mut doc.subtitle, |s| {
+                merge_selected(s, &sel, mode, as_dialogue)
+            })
+            .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+        if merged > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("merged_away", Json::int(merged as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_selection_shift(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let shift_ms = req_i64(p, "shift_ms")?;
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let affected = doc
+            .history
+            .execute("selection.shift", &mut doc.subtitle, |s| {
+                shift_selected(s, &sel, Timestamp::from_millis(shift_ms))
+            });
+        if affected > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![
+            ("shifted_ms", Json::int(shift_ms)),
+            ("affected_cues", Json::int(affected as i64)),
+        ]))
+    }
+
+    fn cmd_selection_adjust_duration(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let avoid_overlap = opt_bool(p, "avoid_overlap").unwrap_or(true);
+        let min_gap_ms = opt_i64(p, "min_gap_ms").unwrap_or(40);
+        let mode = match opt_str(p, "mode").unwrap_or("add") {
+            "add" | "add-ms" => DurationAdjustMode::AddMs(req_i64(p, "value_ms")?),
+            "percent" | "scale" => {
+                let pct = req_i64(p, "percent")? as f64;
+                DurationAdjustMode::ScalePercent(pct)
+            }
+            "fixed" | "fixed-ms" => DurationAdjustMode::FixedMs(req_i64(p, "value_ms")?),
+            "cps" | "recalculate" => DurationAdjustMode::RecalculateByCps {
+                cps: opt_i64(p, "cps").map(|v| v as f64).unwrap_or(17.0),
+                min_ms: opt_i64(p, "min_ms").unwrap_or(1_000),
+                max_ms: opt_i64(p, "max_ms").unwrap_or(6_000),
+            },
+            other => {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    format!("unknown duration adjust mode: {other}"),
+                ));
+            }
+        };
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let changed = doc
+            .history
+            .execute("selection.adjust_duration", &mut doc.subtitle, |s| {
+                adjust_duration_selected(s, &sel, mode, avoid_overlap, min_gap_ms)
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_cues", Json::int(changed as i64))]))
+    }
+
+    fn cmd_selection_set_meta(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let style_patch: Option<Option<String>> = obj_get(p, "style").map(|v| match v {
+            Json::Null => None,
+            Json::Str(s) if !s.trim().is_empty() => Some(s.clone()),
+            _ => None,
+        });
+        let actor_patch: Option<Option<String>> = obj_get(p, "actor").map(|v| match v {
+            Json::Null => None,
+            Json::Str(s) if !s.trim().is_empty() => Some(s.clone()),
+            _ => None,
+        });
+        let is_comment = opt_bool(p, "is_comment");
+        let toggle_comment = opt_bool(p, "toggle_comment").unwrap_or(false);
+        let bookmark_patch: Option<Option<String>> = obj_get(p, "bookmark").map(|v| match v {
+            Json::Null => None,
+            Json::Str(s) => Some(s.clone()),
+            _ => Some(String::new()),
+        });
+        let toggle_bookmark = opt_bool(p, "toggle_bookmark").unwrap_or(false);
+        let default_note = opt_str(p, "default_note").unwrap_or("").to_string();
+
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let changed = doc
+            .history
+            .execute("selection.set_meta", &mut doc.subtitle, |s| {
+                let mut c = 0usize;
+                if let Some(ref st) = style_patch {
+                    c += set_style_selected(s, &sel, st.as_deref());
+                }
+                if let Some(ref ac) = actor_patch {
+                    c += set_actor_selected(s, &sel, ac.as_deref());
+                }
+                if let Some(ic) = is_comment {
+                    c += set_comment_selected(s, &sel, ic);
+                } else if toggle_comment {
+                    c += toggle_comment_selected(s, &sel);
+                }
+                if let Some(ref bm) = bookmark_patch {
+                    c += set_bookmark_selected(s, &sel, bm.as_deref());
+                } else if toggle_bookmark {
+                    c += toggle_bookmark_selected(s, &sel, &default_note);
+                }
+                c
+            });
+        if changed > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("changed_fields", Json::int(changed as i64))]))
+    }
+
+    fn cmd_selection_extract(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let extracted = {
+            let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+            extract_selected(&doc.subtitle, &sel)
+        };
+        let cue_count = extracted.cues.len();
+        let new_id = self.alloc_doc(extracted, None, Some("srt".into()));
+        Ok(jobj(vec![
+            ("doc_id", Json::int(new_id as i64)),
+            ("cue_count", Json::int(cue_count as i64)),
+        ]))
+    }
+
+    fn cmd_bookmark_list(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let items: Vec<Json> = list_bookmarks(&doc.subtitle)
+            .into_iter()
+            .map(|b| {
+                jobj(vec![
+                    ("index", Json::int(b.index as i64)),
+                    ("number", Json::int(b.number as i64)),
+                    ("id", Json::int(b.id as i64)),
+                    ("start_us", Json::int(b.start.as_micros())),
+                    ("end_us", Json::int(b.end.as_micros())),
+                    ("text", Json::str(&b.text)),
+                    ("note", Json::str(&b.note)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("count", Json::int(items.len() as i64)),
+            ("bookmarks", Json::Arr(items)),
+        ]))
+    }
+
+    fn cmd_bookmark_set(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let toggle = opt_bool(p, "toggle").unwrap_or(false);
+        let note_patch: Option<String> = match obj_get(p, "note") {
+            Some(Json::Null) => None,
+            Some(Json::Str(s)) => Some(s.clone()),
+            None if opt_bool(p, "clear").unwrap_or(false) => None,
+            _ => Some(String::new()),
+        };
+        let sel = if let Some(idx) = opt_u64(p, "index") {
+            CueSelection::Indices(vec![idx as usize])
+        } else {
+            parse_optional_selection(p)?
+        };
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let affected = doc
+            .history
+            .execute("bookmark.set", &mut doc.subtitle, |s| {
+                if toggle {
+                    toggle_bookmark_selected(s, &sel, note_patch.as_deref().unwrap_or(""))
+                } else {
+                    set_bookmark_selected(s, &sel, note_patch.as_deref())
+                }
+            });
+        if affected > 0 {
+            doc.dirty = true;
+        }
+        Ok(jobj(vec![("affected_cues", Json::int(affected as i64))]))
+    }
+
+    fn cmd_bookmark_navigate(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let from_index = opt_u64(p, "from_index").unwrap_or(0) as usize;
+        let direction = opt_str(p, "direction").unwrap_or("next");
+        let wrap = opt_bool(p, "wrap").unwrap_or(true);
+        let found = if direction.eq_ignore_ascii_case("prev")
+            || direction.eq_ignore_ascii_case("previous")
+        {
+            prev_bookmark(&doc.subtitle, from_index, wrap)
+        } else {
+            next_bookmark(&doc.subtitle, from_index, wrap)
+        };
+        match found {
+            Some(idx) => Ok(jobj(vec![
+                ("found", Json::Bool(true)),
+                ("index", Json::int(idx as i64)),
+                ("cue", cue_to_json(&doc.subtitle.cues[idx])),
+            ])),
+            None => Ok(jobj(vec![
+                ("found", Json::Bool(false)),
+                ("index", Json::Null),
+                ("cue", Json::Null),
+            ])),
+        }
+    }
+
     fn get_doc(&self, id: u64) -> RpcResult<&OpenDocument> {
         self.documents
             .get(&id)
@@ -1580,7 +1930,85 @@ fn cue_to_json(c: &Cue) -> Json {
         ("actor", opt_jstr(c.actor.as_deref())),
         ("style", opt_jstr(c.style.as_deref())),
         ("settings", opt_jstr(c.settings.as_deref())),
+        ("is_comment", Json::Bool(c.is_comment)),
+        ("bookmark", opt_jstr(c.bookmark.as_deref())),
     ])
+}
+
+fn parse_optional_selection(p: &[(String, Json)]) -> RpcResult<CueSelection> {
+    let src = match obj_get(p, "selection") {
+        Some(Json::Obj(o)) => o.as_slice(),
+        Some(Json::Str(spec)) => {
+            return CueSelection::parse_one_based_spec(spec)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()));
+        }
+        Some(Json::Null) | None => p,
+        _ => {
+            return Err((
+                ERR_INVALID_PARAMS,
+                "'selection' must be an object or string".into(),
+            ));
+        }
+    };
+
+    let mut clauses: Vec<CueSelection> = Vec::new();
+    if let Some(arr) = obj_get(src, "indices").and_then(Json::as_arr) {
+        let mut idxs = Vec::with_capacity(arr.len());
+        for item in arr {
+            let v = item.as_i64().ok_or_else(|| {
+                (
+                    ERR_INVALID_PARAMS,
+                    "indices must contain non-negative integers".into(),
+                )
+            })?;
+            if v < 0 {
+                return Err((ERR_INVALID_PARAMS, "negative cue index".into()));
+            }
+            idxs.push(v as usize);
+        }
+        clauses.push(CueSelection::Indices(idxs));
+    }
+    if let Some(ro) = obj_get(src, "range").and_then(Json::as_obj) {
+        let start = req_u64(ro, "start")? as usize;
+        let end = req_u64(ro, "end")? as usize;
+        clauses.push(CueSelection::Range { start, end });
+    }
+    if let Some(tr) = obj_get(src, "time_range_us").and_then(Json::as_obj) {
+        let start = Timestamp::from_micros(req_i64(tr, "start")?);
+        let end = Timestamp::from_micros(req_i64(tr, "end")?);
+        clauses.push(CueSelection::TimeRange { start, end });
+    }
+    if let Some(filter) = opt_str(src, "filter") {
+        match filter.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "all" => clauses.push(CueSelection::All),
+            "bookmarked" | "bookmarks" => clauses.push(CueSelection::Bookmarked),
+            "comments" | "comment" => clauses.push(CueSelection::Comments),
+            "non_comments" | "dialogues" | "active" => clauses.push(CueSelection::NonComments),
+            other => {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    format!("unknown selection filter: {other}"),
+                ));
+            }
+        }
+    }
+    if let Some(st) = opt_str(src, "style_filter") {
+        clauses.push(CueSelection::Style(st.to_string()));
+    }
+    if let Some(ac) = opt_str(src, "actor_filter") {
+        clauses.push(CueSelection::Actor(ac.to_string()));
+    }
+
+    let base = match clauses.len() {
+        0 => CueSelection::All,
+        1 => clauses.pop().unwrap_or(CueSelection::All),
+        _ => CueSelection::Intersection(clauses),
+    };
+    if opt_bool(src, "invert").unwrap_or(false) {
+        Ok(CueSelection::Inverted(Box::new(base)))
+    } else {
+        Ok(base)
+    }
 }
 
 fn rpc_ok(id: Json, result: Json) -> String {

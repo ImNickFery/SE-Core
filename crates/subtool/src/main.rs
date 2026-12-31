@@ -4,7 +4,7 @@ use std::env;
 use std::path::Path;
 use std::process::ExitCode;
 use subcore::encoding::Encoding;
-use subcore::fix::{FixOptions, FixRule, apply_fixes};
+use subcore::fix::{FixOptions, FixRule};
 use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
 use subcore::ops::merge_bilingual;
 use subcore::qc::{QcProfile, check_qc};
@@ -45,6 +45,8 @@ fn main() -> ExitCode {
         "import-text" => cmd_import_text(&reg, &args[1..]),
         "split" => cmd_split(&reg, &args[1..]),
         "waveform" => cmd_waveform(&args[1..]),
+        "bookmarks" => cmd_bookmarks(&reg, &args[1..]),
+        "strip-comments" => cmd_strip_comments(&reg, &args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -67,7 +69,7 @@ USAGE:
   subtool formats
   subtool info <input>
   subtool convert <input> <output> [--format ID] [--encoding ENC] [--fps FPS] [--crlf]
-  subtool fix <input> <output> [--rules RULE1,RULE2] [--dry-run] [--bidi strip|rle|isolate|rlm] [--persian-digits]
+  subtool fix <input> <output> [--rules RULE1,RULE2] [--select 1-5,8] [--dry-run] [--bidi strip|rle|isolate|rlm] [--persian-digits]
   subtool qc <input> [--profile netflix-en|netflix-fa|netflix-cjk|bbc|ebu]
   subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
@@ -87,6 +89,8 @@ USAGE:
   subtool import-text <input.txt> <output.srt> [--mode auto|one-line|paragraph] [--cps 17]
   subtool split <input> <output-prefix> [--parts 2] [--no-rebase]
   subtool waveform <audio.wav> [--pps 50] [--vad]
+  subtool bookmarks <input.subjson>
+  subtool strip-comments <input> <output>
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -204,6 +208,7 @@ fn cmd_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     let input = &args[0];
     let output = &args[1];
     let mut opts = FixOptions::default();
+    let mut selection = subcore::CueSelection::All;
 
     let mut i = 2;
     while i < args.len() {
@@ -222,6 +227,12 @@ fn cmd_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
                     }
                     opts.rules = rules;
                 }
+            }
+            "--select" => {
+                i += 1;
+                let spec = args.get(i).ok_or("missing --select value (e.g. 1-5,8)")?;
+                selection = subcore::CueSelection::parse_one_based_spec(spec)
+                    .map_err(|e| e.to_string())?;
             }
             "--dry-run" => opts.dry_run = true,
             "--persian-digits" => opts.persian_digits = true,
@@ -243,7 +254,7 @@ fn cmd_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     let mut report = reg
         .parse_file(Path::new(input), &ParseOptions::default())
         .map_err(|e| e.to_string())?;
-    let fix_report = apply_fixes(&mut report.subtitle, &opts);
+    let fix_report = subcore::apply_fixes_selected(&mut report.subtitle, &selection, &opts);
     println!("Changes: {}", fix_report.total_changes());
     for c in fix_report.changes.iter().take(25) {
         println!("  [cue #{}] {}: {:?} -> {:?}", c.cue_number, c.rule.id(), c.before, c.after);
@@ -856,6 +867,34 @@ fn cmd_waveform(args: &[String]) -> Result<(), String> {
             );
         }
     }
+    Ok(())
+}
+
+fn cmd_bookmarks(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("usage: subtool bookmarks <input.subjson>")?;
+    let rep = reg
+        .parse_file(Path::new(path), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let list = subcore::list_bookmarks(&rep.subtitle);
+    if list.is_empty() {
+        println!("No bookmarks found in {path}");
+    } else {
+        print!("{}", subcore::export_bookmarks_text(&rep.subtitle));
+    }
+    Ok(())
+}
+
+fn cmd_strip_comments(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool strip-comments <input> <output>".into());
+    }
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let removed = subcore::strip_comments(&mut rep.subtitle);
+    reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+        .map_err(|e| e.to_string())?;
+    println!("Stripped {removed} comment cue(s) -> {}", args[1]);
     Ok(())
 }
 

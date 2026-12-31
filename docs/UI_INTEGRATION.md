@@ -111,8 +111,9 @@ subcore_session_free(s);
 ## 5. JSON-RPC 2.0 Method Reference
 
 - **Meta:** `engine.info`, `formats.list`, `fix.rules`, `qc.profiles`
-- **Documents, Import, Dual-Sub & Diff:** `doc.open_text`, `doc.open_file`, `doc.import_plain_text`, `doc.list`, `doc.get` (supports `offset` + `limit` pagination), `doc.save_text`, `doc.save_file`, `doc.close`, `doc.diff`, `doc.merge_dual`, `doc.pair`, `doc.split`
-- **Interactive Editing & History:** `cue.update`, `cue.insert`, `cue.delete`, `cue.split`, `cue.merge`, `doc.undo`, `doc.redo`
+- **Documents, Import, Dual-Sub & Diff:** `doc.open_text`, `doc.open_file`, `doc.import_plain_text`, `doc.list`, `doc.get` (supports `offset`, `limit`, and `filter: all|bookmarked|comments|non_comments`), `doc.save_text`, `doc.save_file`, `doc.close`, `doc.diff`, `doc.merge_dual`, `doc.pair`, `doc.split`
+- **Interactive Editing & History:** `cue.update` (supports `is_comment`, `bookmark`, `layer`, `effect`), `cue.insert`, `cue.delete`, `cue.split`, `cue.merge`, `doc.undo`, `doc.redo`
+- **Selection Scope & Bookmarks:** `selection.resolve`, `selection.delete`, `selection.duplicate`, `selection.merge`, `selection.shift`, `selection.adjust_duration`, `selection.set_meta`, `selection.extract`, `bookmark.list`, `bookmark.set`, `bookmark.navigate` (plus optional `selection` parameter on `fix.*`, `sync.shift`, `tools.change_casing`, `fmt.remove`, `tools.dialog_style`, and `replace.multiple`)
 - **Language, Dictionaries & Formatting:** `lang.detect`, `fmt.remove`, `fmt.colors_to_dialog`, `fmt.convert_actors`, `tools.change_casing`, `tools.dialog_style`
 - **Merge, Translation & Conversion:** `tools.merge_rollup`, `tools.merge_short_lines`, `translate.batches`, `tools.sort`, `tools.unbreak`, `tools.fix_duration_limits`, `tools.remove_hi`, `tools.webvtt_to_assa`
 - **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check` (supports `netflix-cjk` & `length_strategy`)
