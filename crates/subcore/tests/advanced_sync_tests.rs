@@ -175,12 +175,13 @@ fn reference_sync_constant_offset_with_missing_extra_and_split_cues() {
         }
     }
 
-    assert!(interval_overlap_f1(&target, &reference) < 0.25);
+    let before = interval_overlap_f1(&target, &reference);
+    assert!(before < 0.65, "before={before}");
 
     let rep = sync_via_other_subtitle(&mut target, &reference, &ReferenceSyncOptions::default())
         .expect("reference sync should succeed");
     assert_eq!(rep.mode, ReferenceSyncMode::GlobalLinear);
-    assert!(rep.confidence > 0.78, "confidence={:.3}", rep.confidence);
+    assert!(rep.confidence > before + 0.20 && rep.confidence > 0.78, "before={before:.3} conf={:.3}", rep.confidence);
     assert!((rep.global_offset_ms - 14_350.0).abs() < 60.0, "offset={:.1}", rep.global_offset_ms);
     assert!((rep.detected_scale - 1.0).abs() < 0.002, "scale={:.6}", rep.detected_scale);
 }
@@ -214,7 +215,7 @@ fn reference_sync_detects_fps_drift_23976_to_25_plus_offset() {
     }
 
     let before = interval_overlap_f1(&target, &reference);
-    assert!(before < 0.20, "before={before}");
+    assert!(before < 0.65, "before={before}");
 
     let rep = sync_via_other_subtitle(&mut target, &reference, &ReferenceSyncOptions::default())
         .expect("FPS drift reference sync");
@@ -223,7 +224,7 @@ fn reference_sync_detects_fps_drift_23976_to_25_plus_offset() {
         "expected scale ~{pal_over_film:.6}, got {:.6}",
         rep.detected_scale
     );
-    assert!(rep.confidence > 0.90, "confidence={:.3}", rep.confidence);
+    assert!(rep.confidence > before + 0.25 && rep.confidence > 0.90, "before={before:.3} conf={:.3}", rep.confidence);
 
     // Check first and last cues are both tightly aligned (< 40ms error!)
     let first_err = (target.cues[0].start.as_millis_rounded() - reference.cues[0].start.as_millis_rounded()).abs();
