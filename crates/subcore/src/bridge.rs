@@ -19,7 +19,8 @@ use crate::assa::{
     remove_override_tag, rename_style, resample_ass_full, set_layout_resolution, strip_karaoke,
     upsert_style,
 };
-use crate::containers::{extract_subtitle_track, list_subtitle_tracks};
+use crate::batch::{BatchFileStatus, BatchOptions, BatchPipeline, batch_convert};
+use crate::containers::{extract_subtitle_track, list_subtitle_tracks, ts};
 use crate::converter::webvtt_to_assa;
 use crate::dictionaries::{
     AbbreviationList, CasingMode, DialogueStyle, NameList, apply_dialogue_style, change_casing,
@@ -252,6 +253,9 @@ impl SessionHost {
             "ocr.fix" => self.cmd_ocr_fix(p),
             "ocr.unknown_words" => self.cmd_ocr_unknown_words(p),
             "ocr.suggest" => cmd_ocr_suggest(p),
+            "teletext.pages" => cmd_teletext_pages(p),
+            "teletext.extract" => self.cmd_teletext_extract(p),
+            "batch.convert" => cmd_batch_convert(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -303,6 +307,9 @@ impl SessionHost {
                     Json::str("persian_orthography"),
                     Json::str("ocr_fix_engine"),
                     Json::str("spell_suggestions"),
+                    Json::str("dvb_teletext"),
+                    Json::str("mpeg_ps_vob"),
+                    Json::str("batch_convert"),
                 ]),
             ),
         ])
@@ -2532,6 +2539,27 @@ impl SessionHost {
         ]))
     }
 
+    fn cmd_teletext_extract(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let path_s = req_str(p, "path")?;
+        let pid = opt_u64(p, "pid").map(|v| v as u16);
+        let page = opt_u64(p, "page").map(|v| v as u16);
+        let bytes = std::fs::read(path_s).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+        let sub = ts::extract_teletext_subtitle(&bytes, pid, page)
+            .map_err(|e| (ERR_ENGINE, e.to_string()))?;
+        let chosen_page = sub
+            .metadata
+            .get("TeletextPage")
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(888);
+        let cue_count = sub.cues.len();
+        let doc_id = self.alloc_doc(sub, Some(path_s.to_string()), Some("srt".into()));
+        Ok(jobj(vec![
+            ("doc_id", Json::int(doc_id as i64)),
+            ("page", Json::int(chosen_page)),
+            ("cue_count", Json::int(cue_count as i64)),
+        ]))
+    }
+
     fn get_doc(&self, id: u64) -> RpcResult<&OpenDocument> {
         self.documents
             .get(&id)
@@ -2602,6 +2630,151 @@ fn cmd_ocr_suggest(p: &[(String, Json)]) -> RpcResult<Json> {
             "suggestions",
             Json::Arr(suggestions.iter().map(|s| Json::str(s)).collect()),
         ),
+    ]))
+}
+
+fn cmd_teletext_pages(p: &[(String, Json)]) -> RpcResult<Json> {
+    let path_s = req_str(p, "path")?;
+    let pid = opt_u64(p, "pid").map(|v| v as u16);
+    let bytes = std::fs::read(path_s).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    let pages = ts::extract_teletext_pages(&bytes, pid).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    let items: Vec<Json> = pages
+        .into_iter()
+        .map(|(page, sub)| {
+            jobj(vec![
+                ("page", Json::int(page as i64)),
+                ("cue_count", Json::int(sub.cues.len() as i64)),
+            ])
+        })
+        .collect();
+    Ok(jobj(vec![
+        ("count", Json::int(items.len() as i64)),
+        ("pages", Json::Arr(items)),
+    ]))
+}
+
+fn cmd_batch_convert(p: &[(String, Json)]) -> RpcResult<Json> {
+    let inputs_arr = obj_get(p, "inputs")
+        .and_then(Json::as_arr)
+        .ok_or_else(|| (ERR_INVALID_PARAMS, "missing 'inputs' path array".into()))?;
+    let mut inputs = Vec::with_capacity(inputs_arr.len());
+    for item in inputs_arr {
+        let s = item
+            .as_str()
+            .ok_or_else(|| (ERR_INVALID_PARAMS, "inputs must contain path strings".into()))?;
+        inputs.push(std::path::PathBuf::from(s));
+    }
+
+    let mut opts = BatchOptions {
+        target_format: opt_str(p, "target_format").unwrap_or("srt").to_string(),
+        output_dir: opt_str(p, "output_dir").map(std::path::PathBuf::from),
+        recursive: opt_bool(p, "recursive").unwrap_or(false),
+        preserve_tree: opt_bool(p, "preserve_tree").unwrap_or(true),
+        suffix: opt_str(p, "suffix").unwrap_or("").to_string(),
+        overwrite: opt_bool(p, "overwrite").unwrap_or(false),
+        dry_run: opt_bool(p, "dry_run").unwrap_or(false),
+        ..BatchOptions::default()
+    };
+    if let Some(exts) = obj_get(p, "extensions").and_then(Json::as_arr) {
+        for item in exts {
+            if let Some(e) = item.as_str() {
+                opts.extensions.push(e.to_string());
+            }
+        }
+    }
+    if let Some(enc) = opt_str(p, "encoding") {
+        opts.save_options.encoding =
+            Encoding::parse(enc).map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+    }
+    if opt_bool(p, "crlf").unwrap_or(false) {
+        opts.save_options.line_ending = "\r\n";
+    }
+    if let Some(fps_s) = opt_str(p, "fps") {
+        opts.save_options.frame_rate =
+            Some(FrameRate::parse(fps_s).map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?);
+    }
+
+    let mut pipe = BatchPipeline::default();
+    if let Some(rules_arr) = obj_get(p, "fix_rules").and_then(Json::as_arr) {
+        let mut rules = Vec::new();
+        for item in rules_arr {
+            let s = item
+                .as_str()
+                .ok_or_else(|| (ERR_INVALID_PARAMS, "fix_rules must contain strings".into()))?;
+            if s.eq_ignore_ascii_case("all") {
+                rules = FixRule::all_rules();
+                break;
+            }
+            rules.push(
+                FixRule::from_id(s)
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown fix rule: {s}")))?,
+            );
+        }
+        pipe.fix_options = Some(FixOptions {
+            rules,
+            ..FixOptions::default()
+        });
+    }
+    if let Some(preset) = opt_str(p, "persian_preset") {
+        pipe.persian = Some(PersianOrthographyOptions::by_preset(preset).ok_or_else(|| {
+            (
+                ERR_INVALID_PARAMS,
+                format!("unknown persian_preset: {preset}"),
+            )
+        })?);
+    }
+    if let Some(ocr_lang) = opt_str(p, "ocr_lang") {
+        pipe.ocr_fix_language = Some(ocr_lang.to_string());
+    }
+    if let Some(fmt_strip) = opt_str(p, "strip_formatting") {
+        pipe.remove_formatting = Some(fmt_strip.to_string());
+    }
+    pipe.shift_ms = opt_i64(p, "shift_ms");
+    if let (Some(ff), Some(ft)) = (opt_str(p, "fps_from"), opt_str(p, "fps_to")) {
+        let f1 = FrameRate::parse(ff).map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+        let f2 = FrameRate::parse(ft).map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?;
+        pipe.change_fps = Some((f1, f2));
+    }
+    if let (Some(w), Some(h)) = (opt_u64(p, "ass_width"), opt_u64(p, "ass_height")) {
+        pipe.ass_resample = Some((w as u32, h as u32));
+    }
+    pipe.strip_comments = opt_bool(p, "strip_comments").unwrap_or(false);
+    pipe.strip_ass_comment_blocks = opt_bool(p, "strip_ass_comment_blocks").unwrap_or(false);
+    pipe.qc_profile = opt_str(p, "qc_profile").map(str::to_string);
+    opts.pipeline = pipe;
+
+    let rep = batch_convert(&inputs, &opts).map_err(|e| (ERR_ENGINE, e.to_string()))?;
+    let files: Vec<Json> = rep
+        .files
+        .into_iter()
+        .map(|f| {
+            let (status_s, message) = match f.status {
+                BatchFileStatus::Succeeded => ("succeeded", None),
+                BatchFileStatus::Skipped(m) => ("skipped", Some(m)),
+                BatchFileStatus::Failed(m) => ("failed", Some(m)),
+            };
+            jobj(vec![
+                ("input_path", Json::str(&f.input_path.to_string_lossy())),
+                ("output_path", Json::str(&f.output_path.to_string_lossy())),
+                ("source_format", opt_jstr(f.source_format.as_deref())),
+                ("source_encoding", opt_jstr(f.source_encoding.as_deref())),
+                ("cue_count_before", Json::int(f.cue_count_before as i64)),
+                ("cue_count_after", Json::int(f.cue_count_after as i64)),
+                ("qc_errors", Json::int(f.qc_errors as i64)),
+                ("qc_warnings", Json::int(f.qc_warnings as i64)),
+                ("status", Json::str(status_s)),
+                ("message", opt_jstr(message.as_deref())),
+            ])
+        })
+        .collect();
+
+    Ok(jobj(vec![
+        ("dry_run", Json::Bool(rep.dry_run)),
+        ("total", Json::int(rep.total as i64)),
+        ("succeeded", Json::int(rep.succeeded as i64)),
+        ("skipped", Json::int(rep.skipped as i64)),
+        ("failed", Json::int(rep.failed as i64)),
+        ("files", Json::Arr(files)),
     ]))
 }
 

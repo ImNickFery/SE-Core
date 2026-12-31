@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-138%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-147%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -33,7 +33,7 @@
 | **فارسی / RTL / BiDi** | افزوده‌شده به‌صورت کمکی روی رشته‌ها | بومی: تشخیص خودکار **Windows-1256**، تبدیل `ي/ك → ی/ک`، نیم‌فاصله (ZWNJ)، علائم نگارشی و ارقام فارسی، حالت‌های `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
 | **زبان‌های شرق آسیا (CJK)** | وابسته به کدپیج سیستم‌عامل | **۵ جدول رسمی دوطرفه داخلی** (`Shift_JIS`, `EUC-JP`, `GBK`, `Big5`, `EUC-KR`) با جست‌وجوی `O(log N)` |
 | **تشخیص فرمت** | زنجیرهٔ شرطی | رجیستری امتیازدهی‌شده (**Confidence 0–100**) + هشدار ساخت‌یافته (`ParseWarning`) |
-| **دماکسر کانتینر** | MKV / MP4 / TS (کتابخانه‌های .NET) | **کاملاً بومی و بدون FFmpeg**: `MKV/WebM (EBML)`، `MP4/MOV (tx3g)`، `MPEG-TS (188) / M2TS (192)` + **`Chapters`** |
+| **دماکسر کانتینر** | MKV / MP4 / TS (کتابخانه‌های .NET) | **کاملاً بومی و بدون FFmpeg**: `MKV/WebM (EBML)`، `MP4/MOV (tx3g, elst, DASH)`، `MPEG-TS (188) / M2TS (192)` + **`DVB Teletext` (ETS 300 706)** + **`MPEG-PS / DVD VOB`** + **`Chapters`** |
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (هر ۳ حالت Pop-On، Roll-Up، Paint-On) + دکودر **CEA-708 DTVCC** |
 | **زیرنویس تصویری (Bitmap)** | PGS / VobSub / DVBSub | کریت مستقل `subbitmap`: **Blu-ray PGS `.sup`** (Load+Save)، **DVD VobSub `.idx`/`.sub`** (Load+Save)، **DVBSub ETS 300 743** (2/4/8-bpp)، **خروجی BDN XML + PNG** |
 | **Fix Common Errors** | ۴۲ کلاس قانون | **۴۲ قانون با اولویت‌بندی کانونیکال و idempotent**، پیش‌نمایش **`dry-run`** و لاگ تغییرات **`FixChange`** |
@@ -120,7 +120,7 @@ flowchart LR
 
 **دکودرها و دماکسرهای تکمیلی**
 - **CEA-708 DTVCC** (`subcore::cea708`): استخراج `service_block`، پنجره‌ها، `SPA` (ایتالیک و زیرخط)، `CR` و کاراکترهای `G0`/`G1` (`0x7F` = `♪`).
-- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`)، MP4/MOV (`tx3g`/`wvtt`/`stpp`، پشتیبانی کامل از **`elst` Edit Lists**، محافظ زبان QuickTime `0x7FFF`، نام ترک و **Fragmented DASH `moof`/`trun`**)، MPEG-2 TS (188) و M2TS (192) (`PAT → PMT`, بازسازی `PES`, `PTS` ۳۳ بیتی 90kHz) و Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **کانتینرهای ویدیویی (بدون FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`)، MP4/MOV (`tx3g`/`wvtt`/`stpp`، پشتیبانی کامل از **`elst` Edit Lists**، محافظ زبان QuickTime `0x7FFF`، نام ترک و **Fragmented DASH `moof`/`trun`**)، MPEG-2 TS (188) و M2TS (192) (`PAT → PMT`, بازسازی `PES`, باز کردن سرریز ۳۳ بیتی `PTS` 90kHz و **دکودر کامل `DVB Teletext` ETS 300 706 / EN 300 472**)، دماکسر **`MPEG-PS / DVD VOB`** (`0xBD` Private Stream 1 زیرنویس `0x20..=0x3F` با resync ایمن، بازسازی SPU چندپکی و `subbitmap::vobsub::decode_vob_stream`) و Chapters (`OGM`, `Matroska XML`, `YouTube`).
 - **زیرنویس‌های تصویری** (`subbitmap`): Blu-ray PGS (`.sup`) همراه با **تشخیصگر هوشمند نرخ فریم از گرید PTS 90kHz**، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743، 2/4/8-bpp RLE + برش ایمن `PES`) و خروجی BDN XML + PNG بدون وابستگی.
 
 ---
@@ -151,6 +151,7 @@ flowchart LR
 - **موتور پیشرفتهٔ ASS / SSA (`subcore::assa`):** پارسر و AST تگ‌های override با درک پرانتز (`\t(...)` و `\clip(...)`)، حذف و شمارش ایمن بلوک‌های کامنت `{note}`، تحلیلگر دقیق مقیاس فونت `font_scale_runs`، ریسَمپلر کامل رزولوشن (شامل `\fs`، `\blur`، `\pos`، `\move`، `\org`، `\clip`/`\iclip`، اشکال برداری `\p1..`، استایل‌ها، حاشیه‌ها و **`LayoutResX`/`LayoutResY`** در libass 0.17+)، موتور کارائوکه (`\k`/`\kf`/`\ko`/`\K`)، مدیر استایل (`upsert`/`duplicate`/`rename`/`delete`/`apply_background_box`)، اعمال تگ روی انتخاب و تبدیل تمیز `ASS → SRT/HTML`
 - **موتور هوشمند نیم‌فاصله و نگارش فارسی (`subcore::persian`):** کاملاً ایمن در برابر تگ‌های HTML/ASS، لینک‌ها و شناسه‌های لاتین (`MP4`/`1080p`/`H264`)؛ تبدیل فرم‌های نمایشی یونیکد (`U+FB50..=U+FEFF` مثل `ﺳﻼﻡ`) و حروف عربی/اردو (`ي/ى/ك/ھ/ە/ة/ۀ`)، انتخاب سبک کسرهٔ اضافه (`خانهٔ`/`خانه‌ی`) و ارقام، پیشوند `می`/`نمی` با محافظ لغات غیرفعلی (`ماه می است`، `جام می`)، تفکیک هوشمند افعال چسبیده (`میخواهم`/`میشه` بدون خراب کردن `میدان`/`میگو`/`میمون`)، پسوندهای `ها`/`تر`/`ترین`/`رفته‌ام` (با حفظ فاصلهٔ `رفته است`)، ترکیبات (`بی‌شک` با حفظ `بی تو`)، فاصله‌گذاری نگارشی، گیومهٔ `«...»` اختیاری و تضمین Idempotency
 - **موتور اصلاح OCR و دیکشنری املا (`subcore::ocr_fix`):** سازگار با هر ۷ بخش XML استاندارد Subtitle Edit (`<OCRFixReplaceList>`)، اصلاح کلمات جزئیِ تاییدشده با دیکشنری (`corne`→`come` و `tirne`→`time` بدون دست زدن به `morning`/`burn`/`turn`)، ابهام‌زدایی زمینه‌ای `I`/`l`/`1`/`0` (`TlME`→`TIME` در برابر `WElCOME`→`WELCOME`، `heIIo`→`hello` با محافظت از اعداد رومی و کدها)، دیکشنری پایهٔ انگلیسی و فارسی، اسکنر کلمات ناشناخته و پیشنهاد املا با الگوریتم Damerau-Levenshtein وزن‌دهی‌شده برای خطاهای OCR
+- **دکودر/انکودر `DVB Teletext` (`subcore::teletext`) و `Batch Convert` (`subcore::batch`):** پشتیبانی کامل ETS 300 706 / EN 300 472 (Hamming 8/4 و 24/18 با اصلاح خطای تک‌بیتی، جداول مستقل Latin G0 و زیرمجموعه‌های ملی، کاراکترهای G2 مثل `♪`، اعراب‌های X/26، جدول رنگ ۳۲تایی ۱۲ بیتی Level 2.5 در X/28/0، تشخیص `{\an8}` و هدرهای `.dvbttx`) + موتور تبدیل گروهی **`Batch Convert`** چندمرحله‌ای با پیمایش بازگشتی پوشه‌ها، حفظ ساختار درختی، QC، محافظت از بازنویسی، `dry-run` و ادامهٔ پردازش در صورت خرابی یک فایل
 - **محدودهٔ انتخاب، بوکمارک و کامنت (`subcore::selection`):** انتخابگر ترکیبی `CueSelection` (ایندکس‌ها، بازه، بازهٔ زمانی، بوکمارک‌ها، کامنت‌ها، استایل، گوینده، معکوس و اجتماع/اشتراک) همراه با عملیات دسته‌ایِ اتمیک (حذف، کپی، ادغام، شیفت، تنظیم مدت نمایش، `FixCommonErrors`، `Casing`، `MultipleReplace` و استخراج) و پیمایش سریع بوکمارک‌ها (`F2`/`Shift+F2`)
 - **موتور Regex خطی‌زمان و `MultipleReplace` (`subcore::regex`، `subcore::multiple_replace`):** موتور NFA بدون وابستگی و مقاوم در برابر ReDoS با پشتیبانی از یونیکد (`\p{Arabic}`، `\p{L}`)، گروه‌های نام‌دار، lookahead و lookbehind طول متغیر (`(?=...)`/`(?<=...)`)، تبدیل حروف `\u \l \U \L \E` با محافظ تگ `{\u1}` در ASS، ایمپورت/اکسپورت XML سابتایتل ادیت، پیش‌نمایش `dry-run` و پروفایل آمادهٔ فارسی/عمومی
 - **هش ویدیو، تحلیل موج صوتی و سکانس (`subcore::hash`، `subcore::media`):** الگوریتم ۶۴ بیتی **OpenSubtitles `MovieHasher`**، `MurmurHash3`، خوانش خالص WAV (`8/16/24/32-bit` PCM و float) با تولید پیک‌های Waveform، **تشخیص گفتار VAD** و اسنپ به گفتار، و پارسر `.shotchanges` و لاگ `showinfo`/`scdet` در FFmpeg
@@ -221,7 +222,7 @@ cargo build --release --workspace
 
 **وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
 - **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
-- **تست‌ها:** **۱۳۸ تست موفق** (۱۲۶ تست در `subcore` + ۱۱ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+- **تست‌ها:** **۱۴۷ تست موفق** (۱۳۲ تست در `subcore` + ۱۴ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
 - **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
 > **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.

@@ -54,6 +54,7 @@ fn main() -> ExitCode {
         "persian-fix" => cmd_persian_fix(&reg, &args[1..]),
         "ocr-fix" => cmd_ocr_fix(&reg, &args[1..]),
         "ocr-check" => cmd_ocr_check(&reg, &args[1..]),
+        "batch-convert" => cmd_batch_convert(&args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -83,8 +84,8 @@ USAGE:
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
   subtool replace <input> <output> <find> <replace> [--regex] [--case-sensitive] [--whole-word] [--dot-all]
   subtool multi-replace <input> <output> [--xml rules.xml | --preset common|persian] [--dry-run]
-  subtool tracks <video.mkv|video.mp4|video.ts>
-  subtool extract <video.mkv|video.mp4> <output> [--track N]
+  subtool tracks <video.mkv|video.mp4|video.ts|video.vob>
+  subtool extract <video.mkv|video.mp4|video.ts> <output> [--track N] [--page 888]
   subtool detect-lang <input>
   subtool diff <file_a> <file_b>
   subtool movie-hash <video>
@@ -105,6 +106,7 @@ USAGE:
   subtool persian-fix <input> <output> [--preset standard|strict|minimal] [--digits keep|persian|latin] [--ezafe hamza|ye|keep] [--guillemets] [--select SPEC] [--dry-run]
   subtool ocr-fix <input> <output> [--lang auto|en|fa] [--xml rules.xml] [--select SPEC] [--dry-run]
   subtool ocr-check <input> [--lang auto|en|fa] [--limit 30]
+  subtool batch-convert <inputs...> --to <format> [--out-dir DIR] [--recursive] [--suffix .clean] [--encoding ENC] [--fps FPS] [--fix-rules R1,R2] [--persian standard|strict] [--ocr auto|en|fa] [--shift-ms MS] [--qc PROFILE] [--overwrite] [--dry-run]
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -581,21 +583,43 @@ fn cmd_tracks(args: &[String]) -> Result<(), String> {
 
 fn cmd_extract(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     if args.len() < 2 {
-        return Err("usage: subtool extract <video.mkv|video.mp4> <output> [--track N]".into());
+        return Err("usage: subtool extract <video.mkv|video.mp4|video.ts> <output> [--track N] [--page 888]".into());
+    }
+    let mut track_opt: Option<u64> = None;
+    let mut page_opt: Option<u16> = None;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--track" if i + 1 < args.len() => {
+                track_opt = Some(args[i + 1].parse().map_err(|_| "invalid --track number")?);
+                i += 2;
+            }
+            "--page" if i + 1 < args.len() => {
+                page_opt = Some(args[i + 1].parse().map_err(|_| "invalid --page number")?);
+                i += 2;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
     }
     let bytes = std::fs::read(&args[0]).map_err(|e| e.to_string())?;
     let tracks = subcore::containers::list_subtitle_tracks(&bytes).map_err(|e| e.to_string())?;
-    let track_no = if args.len() >= 4 && args[2] == "--track" {
-        args[3].parse::<u64>().map_err(|_| "invalid --track number")?
-    } else {
-        tracks
+    let track_no = match track_opt {
+        Some(n) => n,
+        None => tracks
             .iter()
             .find(|t| t.is_text)
             .map(|t| t.track_number)
-            .ok_or("no extractable text subtitle track found")?
+            .ok_or("no extractable text subtitle track found")?,
     };
-    let sub = subcore::containers::extract_subtitle_track(&bytes, track_no)
-        .map_err(|e| e.to_string())?;
+    let sub = if subcore::containers::detect_container(&bytes)
+        == Some(subcore::containers::ContainerKind::TransportStream)
+    {
+        subcore::containers::ts::extract_teletext_subtitle(&bytes, Some(track_no as u16), page_opt)
+            .map_err(|e| e.to_string())?
+    } else {
+        subcore::containers::extract_subtitle_track(&bytes, track_no)
+            .map_err(|e| e.to_string())?
+    };
     reg.save_file(&sub, Path::new(&args[1]), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!(
@@ -1245,6 +1269,127 @@ fn cmd_ocr_check(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
         println!(
             "  [cue #{}] {:?} -> {:?}",
             h.cue_number, h.word, h.suggestions
+        );
+    }
+    Ok(())
+}
+
+fn cmd_batch_convert(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("usage: subtool batch-convert <inputs...> --to <format> [--out-dir DIR] [--recursive] [--suffix .clean] [--overwrite] [--dry-run]".into());
+    }
+    let mut inputs: Vec<std::path::PathBuf> = Vec::new();
+    let mut opts = subcore::BatchOptions::default();
+    let mut pipe = subcore::BatchPipeline::default();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--to" | "--format" if i + 1 < args.len() => {
+                opts.target_format = args[i + 1].clone();
+                i += 2;
+            }
+            "--out-dir" if i + 1 < args.len() => {
+                opts.output_dir = Some(std::path::PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--recursive" | "-r" => {
+                opts.recursive = true;
+                i += 1;
+            }
+            "--suffix" if i + 1 < args.len() => {
+                opts.suffix = args[i + 1].clone();
+                i += 2;
+            }
+            "--encoding" if i + 1 < args.len() => {
+                opts.save_options.encoding =
+                    Encoding::parse(&args[i + 1]).map_err(|e| e.to_string())?;
+                i += 2;
+            }
+            "--fps" if i + 1 < args.len() => {
+                opts.save_options.frame_rate =
+                    Some(FrameRate::parse(&args[i + 1]).map_err(|e| e.to_string())?);
+                i += 2;
+            }
+            "--fix-rules" if i + 1 < args.len() => {
+                let list = &args[i + 1];
+                let rules = if list.eq_ignore_ascii_case("all") {
+                    FixRule::all_rules()
+                } else {
+                    let mut out = Vec::new();
+                    for tok in list.split(',') {
+                        out.push(
+                            FixRule::from_id(tok)
+                                .ok_or_else(|| format!("unknown fix rule: {tok}"))?,
+                        );
+                    }
+                    out
+                };
+                pipe.fix_options = Some(FixOptions {
+                    rules,
+                    ..FixOptions::default()
+                });
+                i += 2;
+            }
+            "--persian" if i + 1 < args.len() => {
+                pipe.persian = Some(
+                    subcore::PersianOrthographyOptions::by_preset(&args[i + 1])
+                        .ok_or_else(|| format!("unknown Persian preset: {}", args[i + 1]))?,
+                );
+                i += 2;
+            }
+            "--ocr" if i + 1 < args.len() => {
+                pipe.ocr_fix_language = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--shift-ms" if i + 1 < args.len() => {
+                pipe.shift_ms = Some(args[i + 1].parse().map_err(|_| "invalid --shift-ms")?);
+                i += 2;
+            }
+            "--qc" if i + 1 < args.len() => {
+                pipe.qc_profile = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--overwrite" => {
+                opts.overwrite = true;
+                i += 1;
+            }
+            "--dry-run" => {
+                opts.dry_run = true;
+                i += 1;
+            }
+            other if other.starts_with("--") => return Err(format!("unknown flag: {other}")),
+            path_arg => {
+                inputs.push(std::path::PathBuf::from(path_arg));
+                i += 1;
+            }
+        }
+    }
+    if inputs.is_empty() {
+        return Err("provide at least one input file or directory".into());
+    }
+    opts.pipeline = pipe;
+
+    let rep = subcore::batch_convert(&inputs, &opts).map_err(|e| e.to_string())?;
+    println!(
+        "Batch convert ({} -> {}): total={} succeeded={} skipped={} failed={}",
+        if rep.dry_run { "dry-run" } else { "written" },
+        opts.target_format,
+        rep.total,
+        rep.succeeded,
+        rep.skipped,
+        rep.failed
+    );
+    for f in &rep.files {
+        println!(
+            "  [{:?}] {} -> {} ({} -> {} cues, qc_err={}, qc_warn={})",
+            f.status,
+            f.input_path.display(),
+            f.output_path.display(),
+            f.cue_count_before,
+            f.cue_count_after,
+            f.qc_errors,
+            f.qc_warnings
         );
     }
     Ok(())

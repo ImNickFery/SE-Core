@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-138%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-147%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -31,7 +31,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 | **RTL / Persian / BiDi** | Retrofitted string helpers | Native **Windows-1256**, `ي/ك → ی/ک`, ZWNJ, Persian punctuation & digits, `Strip` / `RLE-PDF` / `Isolate` / `RLM` |
 | **East Asian (CJK)** | External codepage / OS runtime | **5 built-in bi-directional CJK tables** (`Shift_JIS`, `EUC-JP`, `GBK`, `Big5`, `EUC-KR`), `O(log N)` |
 | **Format detection** | Sequential conditional checks | **Confidence-scored registry (0–100)** + structured `ParseWarning` diagnostics |
-| **Container demuxing** | MKV / MP4 / TS (.NET libraries) | **Pure-Rust, zero-FFmpeg** demuxers for **MKV/WebM (EBML)**, **MP4/MOV (`tx3g`)**, **MPEG-TS (188) / M2TS (192)** + **Chapters** |
+| **Container demuxing** | MKV / MP4 / TS (.NET libraries) | **Pure-Rust, zero-FFmpeg** demuxers for **MKV/WebM (EBML)**, **MP4/MOV (`tx3g`, `elst`, DASH)**, **MPEG-TS (188) / M2TS (192)** + **DVB Teletext (ETS 300 706)** + **MPEG-PS / DVD VOB** + **Chapters** |
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (Pop-On, Roll-Up, Paint-On) + **CEA-708 DTVCC** decoder |
 | **Bitmap Subtitles** | PGS / VobSub / DVBSub | Dedicated `subbitmap` crate: **PGS `.sup`** (load+save), **VobSub `.idx`/`.sub`** (load+save), **DVBSub ETS 300 743** (2/4/8-bpp), **BDN XML + PNG export** |
 | **Fix Common Errors** | 42 fixer classes | **42 canonical-priority, idempotent rules** with **dry-run diff preview** & `FixChange` audit log |
@@ -114,7 +114,7 @@ All codecs implement `SubtitleFormat` in `subcore::formats` with load, save, and
 
 **Additional decoders & demuxers**
 - **CEA-708 DTVCC** (`subcore::cea708`): service-block extraction, windows (`DF0..7`, `CW`, `DSW`, `HDW`, `TGW`, `DLW`, `CLW`, `RST`), `SPA` italic/underline, `CR`, `G0`/`G1` (`0x7F` → `♪`).
-- **Containers (zero FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`), MP4/MOV (`tx3g`/`wvtt`/`stpp`, `elst` edit lists, QuickTime language guard, track names & **fragmented DASH `moof`/`trun`**), MPEG-2 TS (188) & BDAV M2TS (192) (`PAT → PMT`, PES reassembly, 33-bit 90 kHz PTS), and Chapters (`OGM`, `Matroska XML`, `YouTube`).
+- **Containers (zero FFmpeg)** (`subcore::containers`): Matroska/WebM (`S_TEXT/UTF8`, `S_TEXT/ASS/SSA` + `CodecPrivate`, `S_TEXT/WEBVTT`), MP4/MOV (`tx3g`/`wvtt`/`stpp`, `elst` edit lists, QuickTime language guard, track names & **fragmented DASH `moof`/`trun`**), MPEG-2 TS (188) & BDAV M2TS (192) (`PAT → PMT`, PES reassembly, 33-bit 90 kHz PTS wrap unfolding & **DVB Teletext ETS 300 706 / EN 300 472** Level 1 & 2.5 decoding), **MPEG-PS / DVD VOB** (`0xBD` Private Stream 1 subpicture `0x20..=0x3F` resyncing, multi-pack SPU reassembly & `subbitmap::vobsub::decode_vob_stream`), and Chapters (`OGM`, `Matroska XML`, `YouTube`).
 - **Bitmap codecs** (`subbitmap`): Blu-ray PGS (`.sup`) load/save + **90 kHz PTS grid frame-rate detector**, DVD VobSub (`.idx`/`.sub`) load/save, DVB Subtitles (ETS 300 743, 2/4/8-bpp RLE + safe PES clamping), and BDN XML + zero-dependency PNG export.
 
 ---
@@ -145,6 +145,7 @@ Every rule in `subcore::fix::FixRule` has a canonical execution priority (single
 - **Advanced ASS / SSA Engine (`subcore::assa`):** paren-aware override tag AST (`\t(...)` / `\clip(...)`), inline `{comment}` stripping & length counting, per-run `font_scale_runs` width analyzer, full resolution resampler (scaling `\fs`, `\blur`, `\pos`, `\move`, `\org`, `\clip`/`\iclip`, `\p1..` vector drawings, styles, margins & libass 0.17+ `LayoutResX`/`LayoutResY`), karaoke engine (`\k`, `\kf`, `\ko`, `\K`), Style Manager (`upsert`/`duplicate`/`rename`/`delete`/`apply_background_box`), selection-scoped `\fad`/`\an`/`\c`, and clean `ASS → SRT/HTML` conversion
 - **Persian ZWNJ & Orthography Engine (`subcore::persian`):** tag/URL/Latin-identifier-safe (`MP4`/`1080p`/`H264`) normalizer covering Presentation Forms A/B (`U+FB50..=U+FEFF`), `ي/ى/ك/ھ/ە/ة/ۀ`, configurable Ezafe (`خانهٔ`/`خانه‌ی`) & digit modes, context-guarded ZWNJ prefixes (`می `/`نمی ` preserving `ماه می است` & `جام می`), allowlisted joined-verb splitting (`میخواهم`/`میشه` while protecting `میدان`/`میگو`/`میمون`), suffixes (`ها`/`تر`/`ترین`/`رفته‌ام` while preserving `رفته است`), curated compounds (`بی‌شک` vs `بی تو`), punctuation spacing, optional guillemets `«...»`, and strict idempotency
 - **OCR Fix Engine & Spell Dictionary (`subcore::ocr_fix`):** full 7-section Subtitle Edit `<OCRFixReplaceList>` XML loader/serializer, tag-safe replacement, dictionary-validated `PartialWords` (`corne`→`come`/`tirne`→`time` while protecting `morning`/`burn`/`turn`), contextual `I`/`l`/`1`/`0` disambiguation (`TlME`→`TIME` vs `WElCOME`→`WELCOME`, `heIIo`→`hello`, protecting Roman numerals & codes), built-in English/Persian core lexicons, unknown-word scanner, and OCR-weighted Damerau-Levenshtein spelling suggestions
+- **DVB Teletext (`subcore::teletext`) & Batch Convert (`subcore::batch`):** full ETS 300 706 / EN 300 472 Teletext decoder & encoder (Hamming 8/4 & 24/18 w/ single-bit error correction, independent Latin G0 national subsets, G2 symbols `♪`, X/26 diacritics, X/28/0 32-entry Level 2.5 12-bit RGB color maps, top alignment `{\an8}` & `.dvbttx` headers), plus recursive multi-stage **Batch Convert** pipeline with tree mirroring, QC auditing, overwrite guard, dry-run, and per-file error resilience
 - **Selection Scope, Bookmarks & Comments (`subcore::selection`):** composable `CueSelection` (indices, range, time window, bookmarked, comments, style, actor, invert, union/intersection) with atomic scoped bulk delete/duplicate/merge/shift/duration-adjust/fix/casing/multiple-replace/extract and `F2`/`Shift+F2` bookmark navigation
 - **Linear-Time Regex & Multiple Replace (`subcore::regex`, `subcore::multiple_replace`):** zero-dependency, ReDoS-proof `O(N · M)` PikeVM NFA supporting Unicode properties (`\p{Arabic}`, `\p{L}`), named groups, variable-length lookahead/lookbehind (`(?=...)`/`(?<=...)`), Perl case-conversion escapes (`\u \l \U \L \E`) with ASS `{\u1}` protection, Subtitle Edit XML rule import/export, dry-run diffs, and built-in Persian/Common presets
 - **Media Hashing & Audio/Scene Analysis (`subcore::hash`, `subcore::media`):** streaming OpenSubtitles 64-bit `MovieHasher`, `MurmurHash3`, pure-Rust WAV (`8/16/24/32-bit` PCM & float) waveform peak generator, adaptive energy **VAD speech region detection** & cue-to-speech snapping, and `.shotchanges` / FFmpeg `showinfo`/`scdet` parser
@@ -207,7 +208,7 @@ cargo build --release --workspace
 
 **Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
 - Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 4 crates
-- Tests: **138 passing** (126 in `subcore` + 11 in `subbitmap` + 1 in `subffi`) + doc tests
+- Tests: **147 passing** (132 in `subcore` + 14 in `subbitmap` + 1 in `subffi`) + doc tests
 - End-to-end `subtool` release CLI & `subtool serve` smoke tests
 
 > **Windows note:** Running `cargo test` or linking native `.exe`/`.dll` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.

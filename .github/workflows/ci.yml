@@ -148,6 +148,12 @@ jobs:
           "$BIN" ocr-fix "$WORK/ocr.srt" "$WORK/ocr.fixed.srt" --lang en
           grep -q "I'm sure the time has come for hello" "$WORK/ocr.fixed.srt"
 
+          echo "=== batch-convert ==="
+          mkdir -p "$WORK/batch_in" "$WORK/batch_out"
+          cp "$WORK/en.srt" "$WORK/fa.srt" "$WORK/batch_in/"
+          "$BIN" batch-convert "$WORK/batch_in" --to vtt --out-dir "$WORK/batch_out" --suffix .clean --persian standard --ocr auto --qc netflix-en --overwrite
+          test -s "$WORK/batch_out/en.clean.vtt" && test -s "$WORK/batch_out/fa.clean.vtt"
+
           echo "=== serve (JSON-RPC 2.0 stdio UI bridge) ==="
           printf '{"jsonrpc":"2.0","id":1,"method":"engine.info"}\n{"jsonrpc":"2.0","id":2,"method":"formats.list"}\n' \
             | "$BIN" serve | tee "$WORK/rpc.out"

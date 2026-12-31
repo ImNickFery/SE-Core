@@ -986,4 +986,67 @@ export class SubcoreClient {
       ...opts,
     });
   }
+
+  listTeletextPages(path: string, pid?: number) {
+    return this.call<{ count: number; pages: Array<{ page: number; cue_count: number }> }>(
+      "teletext.pages",
+      { path, pid }
+    );
+  }
+
+  extractTeletext(path: string, opts?: { pid?: number; page?: number }) {
+    return this.call<{ doc_id: number; page: number; cue_count: number }>("teletext.extract", {
+      path,
+      ...opts,
+    });
+  }
+
+  batchConvert(
+    inputs: string[],
+    opts?: {
+      target_format?: string;
+      output_dir?: string;
+      recursive?: boolean;
+      preserve_tree?: boolean;
+      extensions?: string[];
+      suffix?: string;
+      overwrite?: boolean;
+      dry_run?: boolean;
+      encoding?: string;
+      crlf?: boolean;
+      fps?: string;
+      fix_rules?: string[];
+      persian_preset?: "standard" | "strict" | "minimal";
+      ocr_lang?: "auto" | "en" | "fa";
+      strip_formatting?: string;
+      shift_ms?: number;
+      fps_from?: string;
+      fps_to?: string;
+      ass_width?: number;
+      ass_height?: number;
+      strip_comments?: boolean;
+      strip_ass_comment_blocks?: boolean;
+      qc_profile?: string;
+    }
+  ) {
+    return this.call<{
+      dry_run: boolean;
+      total: number;
+      succeeded: number;
+      skipped: number;
+      failed: number;
+      files: Array<{
+        input_path: string;
+        output_path: string;
+        source_format: string | null;
+        source_encoding: string | null;
+        cue_count_before: number;
+        cue_count_after: number;
+        qc_errors: number;
+        qc_warnings: number;
+        status: "succeeded" | "skipped" | "failed";
+        message: string | null;
+      }>;
+    }>("batch.convert", { inputs, ...opts });
+  }
 }

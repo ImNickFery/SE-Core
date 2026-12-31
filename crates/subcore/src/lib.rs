@@ -20,6 +20,7 @@
 pub mod assa;
 pub mod autobreak;
 pub mod autosync;
+pub mod batch;
 pub mod bridge;
 pub mod cea708;
 pub mod containers;
@@ -48,6 +49,7 @@ pub mod rtl;
 pub mod search;
 pub mod selection;
 pub mod sync;
+pub mod teletext;
 pub mod text_length;
 pub mod time;
 pub mod tools;
@@ -64,6 +66,10 @@ pub use assa::{
     resample_ass_full, resample_override_tags_drawing, resample_override_tags_font,
     resample_override_tags_position, set_layout_resolution, set_override_tag, set_play_res,
     strip_karaoke, upsert_style,
+};
+pub use batch::{
+    BatchFileResult, BatchFileStatus, BatchOptions, BatchPipeline, BatchReport, batch_convert,
+    collect_batch_inputs,
 };
 pub use bridge::{OpenDocument, SessionHost, handle_stateless_json};
 pub use converter::{apply_position_to_assa, webvtt_to_assa};
@@ -131,6 +137,15 @@ pub use selection::{
 pub use sync::{
     ExtrapolationMode, LinearSync, PiecewiseSync, ReferenceSyncMode, ReferenceSyncOptions,
     ReferenceSyncReport, interval_overlap_f1, sync_via_other_subtitle,
+};
+pub use teletext::{
+    DEFAULT_COLOR_MAP, G0_DESIGNATION_COUNT, NATIONAL_SUBSET_POSITIONS, TeletextDecoder,
+    TeletextPageSummary, TeletextPesPacket, X26_G2_MODE, add_odd_parity, apply_x26_diacritic,
+    color_to_teletext_rgb12, create_dvbttx_header, create_latin_g0_row, decode_latin_g2,
+    decode_teletext_pes_stream, encode_teletext_pes_stream, hamming_8_4_decode,
+    hamming_8_4_encode, hamming_24_18_decode, hamming_24_18_encode, parse_dvbttx_header,
+    teletext_color_to_html, teletext_data_units_per_packet, try_get_latin_g0_code,
+    try_get_x26_replacement,
 };
 pub use text_length::{
     TextLengthStrategy, calculate_length, chars_per_second_with, is_cjk_char, max_line_length_with,
