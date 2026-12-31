@@ -28,16 +28,17 @@ impl SubtitleFormat for ItunesTimedTextFormat {
     }
 
     fn detect(&self, text: &str) -> u8 {
-        let head = &text[..text.len().min(2048)];
+        let end = text.floor_char_boundary(text.len().min(2048));
+        let head = &text[..end];
         if head.contains("xmlns:itt=") {
-            return 96;
+            return 99;
         }
         if head.contains("<tt")
             && head.contains("http://www.w3.org/ns/ttml")
             && head.contains("ttp:timeBase=\"smpte\"")
             && head.contains("ttp:frameRate=")
         {
-            return 95;
+            return 99;
         }
         0
     }

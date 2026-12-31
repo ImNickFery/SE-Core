@@ -247,7 +247,14 @@ pub fn qualifies_for_merge(
     }
 
     if only_continuation {
-        let Some(last_ch) = prev_trim.chars().last() else {
+        // Walk past trailing Unicode combining / tone / vowel marks (e.g. Thai `ไม้โท`,
+        // Arabic/Persian harakat, Hebrew niqqud, Latin combining accents) to inspect the
+        // trailing base character.
+        let Some(last_ch) = prev_trim
+            .chars()
+            .rev()
+            .find(|&c| !is_combining_or_tone_mark(c))
+        else {
             return false;
         };
         // Continuation ends with any Unicode letter, Unicode digit/number (incl. fullwidth),
@@ -261,6 +268,29 @@ pub fn qualifies_for_merge(
     }
 
     true
+}
+
+#[inline]
+const fn is_combining_or_tone_mark(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0300..=0x036F   // Combining Diacritical Marks
+        | 0x0483..=0x0489 // Cyrillic combining
+        | 0x0591..=0x05C7 // Hebrew points/cantillation
+        | 0x064B..=0x065F // Arabic/Persian harakat
+        | 0x0670          // Arabic superscript alef
+        | 0x06D6..=0x06ED // Quranic marks
+        | 0x0900..=0x0903 // Devanagari combining signs
+        | 0x093A..=0x094F // Devanagari vowel signs
+        | 0x0E31          // Thai mai han-akat
+        | 0x0E34..=0x0E3A // Thai upper/lower vowels
+        | 0x0E47..=0x0E4E // Thai tone & diacritic marks
+        | 0x0EB1          // Lao combining vowel
+        | 0x0EB4..=0x0EBC // Lao combining vowels
+        | 0x0EC8..=0x0ECD // Lao tone marks
+        | 0xFE20..=0xFE2F // Combining Half Marks
+    )
 }
 
 /// Merges consecutive short single-line cues into longer lines up to `max_chars_per_line`
