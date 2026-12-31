@@ -883,7 +883,10 @@ impl OcrFixEngine {
             if from.chars().all(|c| !c.is_uppercase()) && lower == *from {
                 let all_up = word.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
                 let first_up = word.chars().next().is_some_and(|c| c.is_uppercase());
-                return apply_case_template(to, all_up, first_up);
+                // Leading `I` in `Iittle`/`Iove`/`Iook` is OCR confusion for lowercase `l`,
+                // not intentional Title Case — keep lowercase `l` unless ALL-CAPS.
+                let ocr_i_for_l = word.starts_with('I') && !all_up && to.starts_with('l');
+                return apply_case_template(to, all_up, first_up && !ocr_i_for_l);
             }
         }
 
