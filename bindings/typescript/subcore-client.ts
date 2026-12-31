@@ -909,4 +909,81 @@ export class SubcoreClient {
       index,
     });
   }
+
+  normalizePersian(
+    doc_id: number,
+    opts?: {
+      selection?: SelectionSpec | string;
+      preset?: "standard" | "strict" | "minimal";
+      normalize_letters?: boolean;
+      normalize_teh_marbuta?: boolean;
+      ezafe_style?: "hamza" | "ye" | "keep";
+      strip_kashida?: boolean;
+      strip_diacritics?: boolean;
+      digits?: "keep" | "persian" | "latin";
+      fix_zwnj_prefixes?: boolean;
+      fix_joined_mi?: boolean;
+      fix_zwnj_suffixes?: boolean;
+      fix_zwnj_compounds?: boolean;
+      strip_non_joining_zwnj?: boolean;
+      fix_punctuation?: boolean;
+      fix_spacing?: boolean;
+      convert_quotes_to_guillemets?: boolean;
+      dry_run?: boolean;
+    }
+  ) {
+    return this.call<{
+      dry_run: boolean;
+      changed_cues: number;
+      changes: Array<{ cue_index: number; cue_number: number; before: string; after: string }>;
+    }>("persian.normalize", { doc_id, ...opts });
+  }
+
+  ocrFix(
+    doc_id: number,
+    opts?: {
+      selection?: SelectionSpec | string;
+      language?: "auto" | "en" | "fa";
+      xml?: string;
+      replace_builtin?: boolean;
+      custom_words?: string[];
+      fix_i_l_and_digits?: boolean;
+      use_dictionary_partial_fixes?: boolean;
+      apply_regex_rules?: boolean;
+      apply_persian_orthography?: boolean;
+      dry_run?: boolean;
+    }
+  ) {
+    return this.call<{
+      dry_run: boolean;
+      changed_cues: number;
+      changes: Array<{ cue_index: number; cue_number: number; before: string; after: string }>;
+    }>("ocr.fix", { doc_id, ...opts });
+  }
+
+  findUnknownWords(
+    doc_id: number,
+    opts?: {
+      selection?: SelectionSpec | string;
+      language?: "auto" | "en" | "fa";
+      custom_words?: string[];
+      max_suggestions?: number;
+      limit?: number;
+    }
+  ) {
+    return this.call<{
+      count: number;
+      hits: Array<{ cue_index: number; cue_number: number; word: string; suggestions: string[] }>;
+    }>("ocr.unknown_words", { doc_id, ...opts });
+  }
+
+  suggestSpelling(
+    word: string,
+    opts?: { language?: "auto" | "en" | "fa"; custom_words?: string[]; max_suggestions?: number }
+  ) {
+    return this.call<{ word: string; known: boolean; suggestions: string[] }>("ocr.suggest", {
+      word,
+      ...opts,
+    });
+  }
 }

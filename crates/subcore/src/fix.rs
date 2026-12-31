@@ -699,7 +699,13 @@ fn fix_dialogue_hyphens(text: &str) -> String {
 }
 
 fn fix_ocr_errors(text: &str) -> String {
-    let mut out = text.replace('|', "I");
+    let mut out = text
+        .replace('|', "I")
+        .replace('\u{FB00}', "ff")
+        .replace('\u{FB01}', "fi")
+        .replace('\u{FB02}', "fl")
+        .replace('\u{FB03}', "ffi")
+        .replace('\u{FB04}', "ffl");
     // Fix standalone lowercase `l` surrounded by spaces / punctuation in English lines.
     if !crate::rtl::line_is_rtl(&out) {
         let chars: Vec<char> = out.chars().collect();

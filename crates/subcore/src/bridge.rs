@@ -41,7 +41,11 @@ use crate::merge::{
 };
 use crate::model::{Color, Cue, StyleDef, Subtitle};
 use crate::multiple_replace::{MultipleReplaceSet, ReplaceGroup, ReplaceRule, ReplaceRuleKind};
+use crate::ocr_fix::{OcrFixEngine, OcrFixReplaceList};
 use crate::ops::{merge_cues, split_cue};
+use crate::persian::{
+    DigitStyle, EzafeStyle, PersianOrthographyOptions, normalize_persian_subtitle,
+};
 use crate::qc::{QcProfile, QcSeverity, check_qc};
 use crate::rtl::BidiMode;
 use crate::search::{RegexSearchOptions, SearchOptions, find_all, find_regex, replace_all, replace_regex};
@@ -244,6 +248,10 @@ impl SessionHost {
             "assa.resample" => self.cmd_assa_resample(p),
             "assa.override" => self.cmd_assa_override(p),
             "assa.karaoke.parse" => self.cmd_assa_karaoke_parse(p),
+            "persian.normalize" => self.cmd_persian_normalize(p),
+            "ocr.fix" => self.cmd_ocr_fix(p),
+            "ocr.unknown_words" => self.cmd_ocr_unknown_words(p),
+            "ocr.suggest" => cmd_ocr_suggest(p),
             other => Err((ERR_METHOD_NOT_FOUND, format!("unknown method: {other}"))),
         }
     }
@@ -292,6 +300,9 @@ impl SessionHost {
                     Json::str("assa_resampler"),
                     Json::str("assa_karaoke"),
                     Json::str("assa_tags"),
+                    Json::str("persian_orthography"),
+                    Json::str("ocr_fix_engine"),
+                    Json::str("spell_suggestions"),
                 ]),
             ),
         ])
@@ -2311,6 +2322,216 @@ impl SessionHost {
         ]))
     }
 
+    fn cmd_persian_normalize(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let dry_run = opt_bool(p, "dry_run").unwrap_or(false);
+        let mut opts = match opt_str(p, "preset") {
+            Some(name) => PersianOrthographyOptions::by_preset(name).ok_or_else(|| {
+                (ERR_INVALID_PARAMS, format!("unknown Persian preset: {name}"))
+            })?,
+            None => PersianOrthographyOptions::standard(),
+        };
+        if let Some(v) = opt_bool(p, "normalize_letters") {
+            opts.normalize_letters = v;
+        }
+        if let Some(v) = opt_bool(p, "normalize_teh_marbuta") {
+            opts.normalize_teh_marbuta = v;
+        }
+        if let Some(es) = opt_str(p, "ezafe_style") {
+            opts.ezafe_style = EzafeStyle::parse(es)
+                .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown ezafe_style: {es}")))?;
+        }
+        if let Some(v) = opt_bool(p, "strip_kashida") {
+            opts.strip_kashida = v;
+        }
+        if let Some(v) = opt_bool(p, "strip_diacritics") {
+            opts.strip_diacritics = v;
+        }
+        if let Some(ds) = opt_str(p, "digits") {
+            opts.digits = DigitStyle::parse(ds)
+                .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown digits style: {ds}")))?;
+        }
+        if let Some(v) = opt_bool(p, "fix_zwnj_prefixes") {
+            opts.fix_zwnj_prefixes = v;
+        }
+        if let Some(v) = opt_bool(p, "fix_joined_mi") {
+            opts.fix_joined_mi = v;
+        }
+        if let Some(v) = opt_bool(p, "fix_zwnj_suffixes") {
+            opts.fix_zwnj_suffixes = v;
+        }
+        if let Some(v) = opt_bool(p, "fix_zwnj_compounds") {
+            opts.fix_zwnj_compounds = v;
+        }
+        if let Some(v) = opt_bool(p, "strip_non_joining_zwnj") {
+            opts.strip_non_joining_zwnj = v;
+        }
+        if let Some(v) = opt_bool(p, "fix_punctuation") {
+            opts.fix_punctuation = v;
+        }
+        if let Some(v) = opt_bool(p, "fix_spacing") {
+            opts.fix_spacing = v;
+        }
+        if let Some(v) = opt_bool(p, "convert_quotes_to_guillemets") {
+            opts.convert_quotes_to_guillemets = v;
+        }
+
+        let doc = self.get_doc_mut(req_u64(p, "doc_id")?)?;
+        let report = if dry_run {
+            normalize_persian_subtitle(&mut doc.subtitle, &sel, &opts, true)
+        } else {
+            let rep = doc
+                .history
+                .execute("persian.normalize", &mut doc.subtitle, |s| {
+                    normalize_persian_subtitle(s, &sel, &opts, false)
+                });
+            if !rep.changes.is_empty() {
+                doc.dirty = true;
+            }
+            rep
+        };
+
+        let changes: Vec<Json> = report
+            .changes
+            .into_iter()
+            .map(|c| {
+                jobj(vec![
+                    ("cue_index", Json::int(c.cue_index as i64)),
+                    ("cue_number", Json::int(c.cue_number as i64)),
+                    ("before", Json::str(&c.before)),
+                    ("after", Json::str(&c.after)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("dry_run", Json::Bool(dry_run)),
+            ("changed_cues", Json::int(changes.len() as i64)),
+            ("changes", Json::Arr(changes)),
+        ]))
+    }
+
+    fn cmd_ocr_fix(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let dry_run = opt_bool(p, "dry_run").unwrap_or(false);
+        let doc_id = req_u64(p, "doc_id")?;
+        let sample: String = self
+            .get_doc(doc_id)?
+            .subtitle
+            .cues
+            .iter()
+            .take(40)
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lang = opt_str(p, "language").unwrap_or("auto");
+        let mut engine = OcrFixEngine::for_language(lang, &sample);
+
+        if let Some(xml) = opt_str(p, "xml") {
+            let parsed = OcrFixReplaceList::from_subtitle_edit_xml(xml);
+            if opt_bool(p, "replace_builtin").unwrap_or(false) {
+                engine.replace_list = parsed;
+            } else {
+                engine.replace_list.merge(parsed);
+            }
+        }
+        if let Some(words) = obj_get(p, "custom_words").and_then(Json::as_arr) {
+            for item in words {
+                if let Some(w) = item.as_str() {
+                    engine.dictionary.add(w);
+                }
+            }
+        }
+        if let Some(v) = opt_bool(p, "fix_i_l_and_digits") {
+            engine.options.fix_i_l_and_digits = v;
+        }
+        if let Some(v) = opt_bool(p, "use_dictionary_partial_fixes") {
+            engine.options.use_dictionary_partial_fixes = v;
+        }
+        if let Some(v) = opt_bool(p, "apply_regex_rules") {
+            engine.options.apply_regex_rules = v;
+        }
+        if let Some(v) = opt_bool(p, "apply_persian_orthography") {
+            engine.options.apply_persian_orthography = v;
+        }
+
+        let doc = self.get_doc_mut(doc_id)?;
+        let report = if dry_run {
+            engine.fix_subtitle(&mut doc.subtitle, &sel, true)
+        } else {
+            let rep = doc.history.execute("ocr.fix", &mut doc.subtitle, |s| {
+                engine.fix_subtitle(s, &sel, false)
+            });
+            if !rep.changes.is_empty() {
+                doc.dirty = true;
+            }
+            rep
+        };
+
+        let changes: Vec<Json> = report
+            .changes
+            .into_iter()
+            .map(|c| {
+                jobj(vec![
+                    ("cue_index", Json::int(c.cue_index as i64)),
+                    ("cue_number", Json::int(c.cue_number as i64)),
+                    ("before", Json::str(&c.before)),
+                    ("after", Json::str(&c.after)),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("dry_run", Json::Bool(dry_run)),
+            ("changed_cues", Json::int(changes.len() as i64)),
+            ("changes", Json::Arr(changes)),
+        ]))
+    }
+
+    fn cmd_ocr_unknown_words(&self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let sel = parse_optional_selection(p)?;
+        let doc = self.get_doc(req_u64(p, "doc_id")?)?;
+        let sample: String = doc
+            .subtitle
+            .cues
+            .iter()
+            .take(40)
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lang = opt_str(p, "language").unwrap_or("auto");
+        let mut engine = OcrFixEngine::for_language(lang, &sample);
+        if let Some(words) = obj_get(p, "custom_words").and_then(Json::as_arr) {
+            for item in words {
+                if let Some(w) = item.as_str() {
+                    engine.dictionary.add(w);
+                }
+            }
+        }
+        let max_sugg = opt_u64(p, "max_suggestions").unwrap_or(5) as usize;
+        let limit = opt_u64(p, "limit").map(|v| v as usize);
+        let mut hits = engine.find_unknown_words(&doc.subtitle, &sel, max_sugg);
+        if let Some(lim) = limit {
+            hits.truncate(lim);
+        }
+        let arr: Vec<Json> = hits
+            .into_iter()
+            .map(|h| {
+                jobj(vec![
+                    ("cue_index", Json::int(h.cue_index as i64)),
+                    ("cue_number", Json::int(h.cue_number as i64)),
+                    ("word", Json::str(&h.word)),
+                    (
+                        "suggestions",
+                        Json::Arr(h.suggestions.iter().map(|s| Json::str(s)).collect()),
+                    ),
+                ])
+            })
+            .collect();
+        Ok(jobj(vec![
+            ("count", Json::int(arr.len() as i64)),
+            ("hits", Json::Arr(arr)),
+        ]))
+    }
+
     fn get_doc(&self, id: u64) -> RpcResult<&OpenDocument> {
         self.documents
             .get(&id)
@@ -2354,6 +2575,34 @@ fn cmd_media_movie_hash(p: &[(String, Json)]) -> RpcResult<Json> {
     let path_s = req_str(p, "path")?;
     let hash = movie_hash_file(Path::new(path_s)).map_err(|e| (ERR_ENGINE, e.to_string()))?;
     Ok(jobj(vec![("hash", Json::str(&hash))]))
+}
+
+fn cmd_ocr_suggest(p: &[(String, Json)]) -> RpcResult<Json> {
+    let word = req_str(p, "word")?;
+    let lang = opt_str(p, "language").unwrap_or("auto");
+    let max_sugg = opt_u64(p, "max_suggestions").unwrap_or(5) as usize;
+    let mut engine = OcrFixEngine::for_language(lang, word);
+    if let Some(words) = obj_get(p, "custom_words").and_then(Json::as_arr) {
+        for item in words {
+            if let Some(w) = item.as_str() {
+                engine.dictionary.add(w);
+            }
+        }
+    }
+    let known = engine.dictionary.contains(word) || engine.names.contains(word);
+    let suggestions = if known {
+        Vec::new()
+    } else {
+        engine.dictionary.suggest(word, max_sugg)
+    };
+    Ok(jobj(vec![
+        ("word", Json::str(word)),
+        ("known", Json::Bool(known)),
+        (
+            "suggestions",
+            Json::Arr(suggestions.iter().map(|s| Json::str(s)).collect()),
+        ),
+    ]))
 }
 
 fn parse_json_replace_rules(arr: &[Json]) -> RpcResult<Vec<ReplaceRule>> {

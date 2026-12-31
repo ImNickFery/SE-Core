@@ -38,7 +38,9 @@ pub mod media;
 pub mod merge;
 pub mod model;
 pub mod multiple_replace;
+pub mod ocr_fix;
 pub mod ops;
+pub mod persian;
 pub mod qc;
 pub mod regex;
 pub mod richtext;
@@ -98,6 +100,14 @@ pub use model::{Color, Cue, StyleDef, Subtitle};
 pub use multiple_replace::{
     MultipleReplaceReport, MultipleReplaceSet, ReplaceChange, ReplaceGroup, ReplaceRule,
     ReplaceRuleKind, RuleHitCount,
+};
+pub use ocr_fix::{
+    OcrFixChange, OcrFixEngine, OcrFixOptions, OcrFixReplaceList, OcrFixReport, OcrRegexRule,
+    UnknownWordHit, WordDictionary,
+};
+pub use persian::{
+    DigitStyle, EzafeStyle, PersianFixChange, PersianFixReport, PersianOrthographyOptions,
+    normalize_persian_subtitle, normalize_persian_text,
 };
 pub use qc::{QcIssue, QcProfile, QcReport, QcSeverity, check_qc};
 pub use regex::{

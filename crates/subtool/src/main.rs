@@ -51,6 +51,9 @@ fn main() -> ExitCode {
         "assa-resample" => cmd_assa_resample(&reg, &args[1..]),
         "assa-karaoke" => cmd_assa_karaoke(&reg, &args[1..]),
         "assa-strip-comments" => cmd_assa_strip_comments(&reg, &args[1..]),
+        "persian-fix" => cmd_persian_fix(&reg, &args[1..]),
+        "ocr-fix" => cmd_ocr_fix(&reg, &args[1..]),
+        "ocr-check" => cmd_ocr_check(&reg, &args[1..]),
         "serve" => cmd_serve(),
         other => Err(format!("unknown command: {other} (run `subtool --help`)")),
     };
@@ -99,6 +102,9 @@ USAGE:
   subtool assa-resample <input.ass> <output.ass> --width W --height H [--layout-width LW --layout-height LH]
   subtool assa-karaoke <input> <output.ass> [--kind k|kf|ko|K] [--strip]
   subtool assa-strip-comments <input.ass> <output.ass>
+  subtool persian-fix <input> <output> [--preset standard|strict|minimal] [--digits keep|persian|latin] [--ezafe hamza|ye|keep] [--guillemets] [--select SPEC] [--dry-run]
+  subtool ocr-fix <input> <output> [--lang auto|en|fa] [--xml rules.xml] [--select SPEC] [--dry-run]
+  subtool ocr-check <input> [--lang auto|en|fa] [--limit 30]
   subtool serve                                      # JSON-RPC 2.0 server over stdin/stdout",
         env!("CARGO_PKG_VERSION")
     );
@@ -1079,6 +1085,168 @@ fn cmd_assa_strip_comments(reg: &FormatRegistry, args: &[String]) -> Result<(), 
         "Stripped inline ASS comment blocks ({dropped} comment-only cue(s) dropped) -> {}",
         args[1]
     );
+    Ok(())
+}
+
+fn cmd_persian_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool persian-fix <input> <output> [--preset standard|strict|minimal] [--digits keep|persian|latin] [--ezafe hamza|ye|keep] [--guillemets] [--select SPEC] [--dry-run]".into());
+    }
+    let mut opts = subcore::PersianOrthographyOptions::standard();
+    let mut sel = subcore::CueSelection::All;
+    let mut dry_run = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--preset" if i + 1 < args.len() => {
+                opts = subcore::PersianOrthographyOptions::by_preset(&args[i + 1])
+                    .ok_or_else(|| format!("unknown preset: {}", args[i + 1]))?;
+                i += 2;
+            }
+            "--digits" if i + 1 < args.len() => {
+                opts.digits = subcore::DigitStyle::parse(&args[i + 1])
+                    .ok_or_else(|| format!("unknown --digits value: {}", args[i + 1]))?;
+                i += 2;
+            }
+            "--ezafe" if i + 1 < args.len() => {
+                opts.ezafe_style = subcore::EzafeStyle::parse(&args[i + 1])
+                    .ok_or_else(|| format!("unknown --ezafe value: {}", args[i + 1]))?;
+                i += 2;
+            }
+            "--guillemets" => {
+                opts.convert_quotes_to_guillemets = true;
+                i += 1;
+            }
+            "--select" if i + 1 < args.len() => {
+                sel = subcore::CueSelection::parse_one_based_spec(&args[i + 1])
+                    .map_err(|e| e.to_string())?;
+                i += 2;
+            }
+            "--dry-run" => {
+                dry_run = true;
+                i += 1;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let p_rep = subcore::normalize_persian_subtitle(&mut rep.subtitle, &sel, &opts, dry_run);
+    println!(
+        "Persian orthography ({}): {} cue(s) modified",
+        if dry_run { "dry-run" } else { "applied" },
+        p_rep.changes.len()
+    );
+    if !dry_run {
+        reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn cmd_ocr_fix(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("usage: subtool ocr-fix <input> <output> [--lang auto|en|fa] [--xml rules.xml] [--select SPEC] [--dry-run]".into());
+    }
+    let mut lang = "auto";
+    let mut xml_path: Option<&str> = None;
+    let mut sel = subcore::CueSelection::All;
+    let mut dry_run = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--lang" if i + 1 < args.len() => {
+                lang = &args[i + 1];
+                i += 2;
+            }
+            "--xml" if i + 1 < args.len() => {
+                xml_path = Some(&args[i + 1]);
+                i += 2;
+            }
+            "--select" if i + 1 < args.len() => {
+                sel = subcore::CueSelection::parse_one_based_spec(&args[i + 1])
+                    .map_err(|e| e.to_string())?;
+                i += 2;
+            }
+            "--dry-run" => {
+                dry_run = true;
+                i += 1;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let mut rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let sample: String = rep
+        .subtitle
+        .cues
+        .iter()
+        .take(40)
+        .map(|c| c.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut engine = subcore::OcrFixEngine::for_language(lang, &sample);
+    if let Some(xp) = xml_path {
+        let xml = std::fs::read_to_string(xp).map_err(|e| e.to_string())?;
+        engine
+            .replace_list
+            .merge(subcore::OcrFixReplaceList::from_subtitle_edit_xml(&xml));
+    }
+    let o_rep = engine.fix_subtitle(&mut rep.subtitle, &sel, dry_run);
+    println!(
+        "OcrFixEngine ({}): {} cue(s) repaired",
+        if dry_run { "dry-run" } else { "applied" },
+        o_rep.changes.len()
+    );
+    if !dry_run {
+        reg.save_file(&rep.subtitle, Path::new(&args[1]), None, &SaveOptions::default())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn cmd_ocr_check(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    let path = args
+        .first()
+        .ok_or("usage: subtool ocr-check <input> [--lang auto|en|fa] [--limit 30]")?;
+    let mut lang = "auto";
+    let mut limit = 30usize;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--lang" if i + 1 < args.len() => {
+                lang = &args[i + 1];
+                i += 2;
+            }
+            "--limit" if i + 1 < args.len() => {
+                limit = args[i + 1].parse().map_err(|_| "invalid --limit")?;
+                i += 2;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+    }
+    let rep = reg
+        .parse_file(Path::new(path), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let sample: String = rep
+        .subtitle
+        .cues
+        .iter()
+        .take(40)
+        .map(|c| c.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let engine = subcore::OcrFixEngine::for_language(lang, &sample);
+    let hits = engine.find_unknown_words(&rep.subtitle, &subcore::CueSelection::All, 5);
+    println!("Unknown words found: {}", hits.len());
+    for h in hits.iter().take(limit) {
+        println!(
+            "  [cue #{}] {:?} -> {:?}",
+            h.cue_number, h.word, h.suggestions
+        );
+    }
     Ok(())
 }
 
