@@ -117,6 +117,6 @@ subcore_session_free(s);
 - **Language, Dictionaries & Formatting:** `lang.detect`, `fmt.remove`, `fmt.colors_to_dialog`, `fmt.convert_actors`, `tools.change_casing`, `tools.dialog_style`
 - **Merge, Translation & Conversion:** `tools.merge_rollup`, `tools.merge_short_lines`, `translate.batches`, `tools.sort`, `tools.unbreak`, `tools.fix_duration_limits`, `tools.remove_hi`, `tools.webvtt_to_assa`
 - **Fix & QC:** `fix.preview` (dry-run), `fix.apply`, `qc.check` (supports `netflix-cjk` & `length_strategy`)
-- **Sync:** `sync.shift`, `sync.change_fps`, `sync.linear`
+- **Sync:** `sync.shift` (supports optional `selection`), `sync.change_fps`, `sync.linear`, `sync.piecewise` (multi-anchor `points` or `cue_points` w/ jump-slope duration guard), `sync.via_reference` (automatic language-agnostic reference-subtitle sync w/ FPS drift & commercial-break detection)
 - **Search & Multiple Replace:** `search.find` (literal & linear-time regex w/ capture groups), `search.replace` (literal & regex w/ `\u \l \U \L \E`), `replace.multiple` (groups, dry-run diff, Subtitle Edit XML, presets)
 - **Containers & Media (zero FFmpeg):** `container.tracks`, `container.extract`, `media.movie_hash`, `media.waveform` (WAV peaks + energy VAD), `media.shot_changes`

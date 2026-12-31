@@ -14,7 +14,7 @@
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-105%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-111%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -37,7 +37,7 @@
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (هر ۳ حالت Pop-On، Roll-Up، Paint-On) + دکودر **CEA-708 DTVCC** |
 | **زیرنویس تصویری (Bitmap)** | PGS / VobSub / DVBSub | کریت مستقل `subbitmap`: **Blu-ray PGS `.sup`** (Load+Save)، **DVD VobSub `.idx`/`.sub`** (Load+Save)، **DVBSub ETS 300 743** (2/4/8-bpp)، **خروجی BDN XML + PNG** |
 | **Fix Common Errors** | ۴۲ کلاس قانون | **۴۲ قانون با اولویت‌بندی کانونیکال و idempotent**، پیش‌نمایش **`dry-run`** و لاگ تغییرات **`FixChange`** |
-| **همگام‌سازی (Sync)** | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، **رگرسیون خطی چندنقطه‌ای (Least Squares)**، اسنپ به تغییر پلان و پر کردن گپ‌های کوتاه |
+| **همگام‌سازی (Sync)** | Shift و ۲ نقطه | Shift، تبدیل کسری FPS، رگرسیون خطی چندنقطه‌ای، **`PiecewiseSync`** (با محافظ کش‌نیامدن کیو روی برش تبلیغاتی)، **همگام‌سازی خودکار با زیرنویس مرجع (`sync_via_other_subtitle`)** (تشخیص FPS و برش‌های میانهٔ فیلم بدون وابستگی به زبان)، اسنپ به تغییر پلان و پر کردن گپ‌ها |
 | **اتصال به UI** | .NET / WinForms / Avalonia | موتور **JSON-RPC 2.0 (`SessionHost` / `subtool serve`)**، لایهٔ **C ABI (`subffi` / `subcore.h`)** و **کلاینت TypeScript** — آماده برای Flutter، Tauri، Solid/React، Qt، C#، Python و WASM |
 | **تاریخچه (Undo / Redo)** | وابسته به UI | `HistoryStack` داخلی در هسته |
 | **اجرا و ایمنی** | .NET Runtime + ده‌ها پکیج | **`#![forbid(unsafe_code)]`** در هسته/بیت‌مپ/CLI و **صفر وابستگی خارجی** |

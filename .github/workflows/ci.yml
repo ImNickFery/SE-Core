@@ -94,10 +94,14 @@ jobs:
             "$BIN" info "$WORK/out.$ext" | head -n 4
           done
 
-          echo "=== sync (multi-point linear drift) ==="
+          echo "=== sync (multi-point linear + piecewise + reference auto-sync) ==="
           "$BIN" sync "$WORK/en.fixed.srt" "$WORK/synced.srt" \
             --point 00:00:01,000=00:00:02,000 \
             --point 00:00:06,000=00:00:08,000
+          "$BIN" sync "$WORK/en.fixed.srt" "$WORK/pw.srt" --piecewise \
+            --point 00:00:01,000=00:00:02,000 \
+            --point 00:00:06,000=00:00:08,000
+          "$BIN" sync-ref "$WORK/pw.srt" "$WORK/en.fixed.srt" "$WORK/resynced.srt" --dry-run
 
           echo "=== merge-bilingual ==="
           "$BIN" merge-bilingual "$WORK/en.fixed.srt" "$WORK/fa.fixed.srt" "$WORK/dual.srt" --color "#FFFF00"

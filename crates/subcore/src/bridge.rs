@@ -46,7 +46,10 @@ use crate::selection::{
     remove_formatting_selected, set_actor_selected, set_bookmark_selected, set_comment_selected,
     set_style_selected, shift_selected, toggle_bookmark_selected, toggle_comment_selected,
 };
-use crate::sync::{LinearSync, change_frame_rate, shift_all};
+use crate::sync::{
+    ExtrapolationMode, LinearSync, PiecewiseSync, ReferenceSyncMode, ReferenceSyncOptions,
+    change_frame_rate, shift_all, sync_via_other_subtitle,
+};
 use crate::text_length::TextLengthStrategy;
 use crate::time::{FrameRate, Timestamp};
 use crate::tools::{
@@ -185,6 +188,8 @@ impl SessionHost {
             "sync.shift" => self.cmd_sync_shift(p),
             "sync.change_fps" => self.cmd_sync_change_fps(p),
             "sync.linear" => self.cmd_sync_linear(p),
+            "sync.piecewise" => self.cmd_sync_piecewise(p),
+            "sync.via_reference" => self.cmd_sync_via_reference(p),
             "search.find" => self.cmd_search_find(p),
             "search.replace" => self.cmd_search_replace(p),
             "replace.multiple" => self.cmd_replace_multiple(p),
@@ -265,6 +270,8 @@ impl SessionHost {
                     Json::str("multiple_replace"),
                     Json::str("selection_scope"),
                     Json::str("bookmarks_comments"),
+                    Json::str("piecewise_sync"),
+                    Json::str("reference_auto_sync"),
                 ]),
             ),
         ])
@@ -801,6 +808,138 @@ impl SessionHost {
         });
         doc.dirty = true;
         Ok(jobj(vec![("points_used", Json::int(pairs.len() as i64))]))
+    }
+
+    fn cmd_sync_piecewise(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let extrap = match opt_str(p, "extrapolation") {
+            Some(s) => ExtrapolationMode::parse(s)
+                .ok_or_else(|| (ERR_INVALID_PARAMS, format!("unknown extrapolation mode: {s}")))?,
+            None => ExtrapolationMode::ConstantOffset,
+        };
+        let clamp = opt_bool(p, "clamp_non_negative").unwrap_or(true);
+
+        let mut pw = if let Some(cue_pts) = obj_get(p, "cue_points").and_then(Json::as_arr) {
+            let mut pairs = Vec::with_capacity(cue_pts.len());
+            for pt in cue_pts {
+                let o = pt
+                    .as_obj()
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, "cue_point must be an object".into()))?;
+                let idx = req_u64(o, "index")? as usize;
+                let target_ms = req_i64(o, "target_ms")?;
+                pairs.push((idx, Timestamp::from_millis(target_ms)));
+            }
+            let doc = self.get_doc(doc_id)?;
+            PiecewiseSync::from_cue_anchors(&doc.subtitle, &pairs, extrap)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?
+        } else if let Some(pts) = obj_get(p, "points").and_then(Json::as_arr) {
+            let mut pairs = Vec::with_capacity(pts.len());
+            for pt in pts {
+                let o = pt
+                    .as_obj()
+                    .ok_or_else(|| (ERR_INVALID_PARAMS, "point must be an object".into()))?;
+                let old_ms = req_i64(o, "old_ms")?;
+                let new_ms = req_i64(o, "new_ms")?;
+                pairs.push((Timestamp::from_millis(old_ms), Timestamp::from_millis(new_ms)));
+            }
+            PiecewiseSync::from_anchors(&pairs, extrap)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))?
+        } else {
+            return Err((ERR_INVALID_PARAMS, "provide 'points' or 'cue_points' array".into()));
+        };
+        pw.clamp_non_negative = clamp;
+
+        let anchor_count = pw.anchors().len();
+        let doc = self.get_doc_mut(doc_id)?;
+        doc.history.execute("sync.piecewise", &mut doc.subtitle, |s| {
+            pw.apply(s);
+        });
+        doc.dirty = true;
+        Ok(jobj(vec![
+            ("anchor_count", Json::int(anchor_count as i64)),
+            ("cue_count", Json::int(doc.subtitle.cues.len() as i64)),
+        ]))
+    }
+
+    fn cmd_sync_via_reference(&mut self, p: &[(String, Json)]) -> RpcResult<Json> {
+        let doc_id = req_u64(p, "doc_id")?;
+        let ref_doc_id = req_u64(p, "reference_doc_id")?;
+        let reference = self.get_doc(ref_doc_id)?.subtitle.clone();
+        let dry_run = opt_bool(p, "dry_run").unwrap_or(false);
+
+        let mut opts = ReferenceSyncOptions {
+            detect_fps_drift: opt_bool(p, "detect_fps_drift").unwrap_or(true),
+            detect_mid_movie_cuts: opt_bool(p, "detect_mid_movie_cuts").unwrap_or(true),
+            max_offset_ms: opt_i64(p, "max_offset_ms").unwrap_or(600_000),
+            max_cut_jump_ms: opt_i64(p, "max_cut_jump_ms").unwrap_or(120_000),
+            cut_jump_threshold_ms: opt_i64(p, "cut_jump_threshold_ms").unwrap_or(600),
+            min_confidence: opt_i64(p, "min_confidence_pct")
+                .map(|v| (v.clamp(0, 100) as f64) / 100.0)
+                .unwrap_or(0.25),
+            snap_threshold_ms: opt_i64(p, "snap_threshold_ms").unwrap_or(0),
+            dry_run: true,
+        };
+
+        let doc = self.get_doc_mut(doc_id)?;
+        // Always validate in dry-run first so low-confidence errors never pollute Undo history.
+        let probe = sync_via_other_subtitle(&mut doc.subtitle, &reference, &opts)
+            .map_err(|e| (ERR_ENGINE, e.to_string()))?;
+
+        let report = if dry_run {
+            probe
+        } else {
+            opts.dry_run = false;
+            let rep = doc
+                .history
+                .execute("sync.via_reference", &mut doc.subtitle, |s| {
+                    sync_via_other_subtitle(s, &reference, &opts)
+                })
+                .map_err(|e| (ERR_ENGINE, e.to_string()))?;
+            if rep.cues_adjusted > 0 {
+                doc.dirty = true;
+            }
+            rep
+        };
+
+        let mode_s = match report.mode {
+            ReferenceSyncMode::GlobalLinear => "global_linear",
+            ReferenceSyncMode::PiecewiseCuts => "piecewise_cuts",
+        };
+        let anchors_json: Vec<Json> = report
+            .anchors
+            .into_iter()
+            .map(|(old_t, new_t)| {
+                jobj(vec![
+                    ("old_us", Json::int(old_t.as_micros())),
+                    ("new_us", Json::int(new_t.as_micros())),
+                ])
+            })
+            .collect();
+
+        Ok(jobj(vec![
+            ("dry_run", Json::Bool(dry_run)),
+            ("mode", Json::str(mode_s)),
+            (
+                "detected_scale_ppm",
+                Json::int((report.detected_scale * 1_000_000.0).round() as i64),
+            ),
+            (
+                "global_offset_ms",
+                Json::int(report.global_offset_ms.round() as i64),
+            ),
+            (
+                "before_score_pct",
+                Json::int((report.before_score * 100.0).round() as i64),
+            ),
+            (
+                "confidence_pct",
+                Json::int((report.confidence * 100.0).round() as i64),
+            ),
+            ("matched_cues", Json::int(report.matched_cues as i64)),
+            ("detected_cuts", Json::int(report.detected_cuts as i64)),
+            ("cues_adjusted", Json::int(report.cues_adjusted as i64)),
+            ("anchors", Json::Arr(anchors_json)),
+        ]))
     }
 
     fn cmd_search_find(&self, p: &[(String, Json)]) -> RpcResult<Json> {

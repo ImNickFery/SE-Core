@@ -28,6 +28,7 @@ fn main() -> ExitCode {
         "fix" => cmd_fix(&reg, &args[1..]),
         "qc" => cmd_qc(&reg, &args[1..]),
         "sync" => cmd_sync(&reg, &args[1..]),
+        "sync-ref" => cmd_sync_ref(&reg, &args[1..]),
         "merge-bilingual" => cmd_merge_bilingual(&reg, &args[1..]),
         "replace" => cmd_replace(&reg, &args[1..]),
         "multi-replace" => cmd_multi_replace(&reg, &args[1..]),
@@ -71,7 +72,8 @@ USAGE:
   subtool convert <input> <output> [--format ID] [--encoding ENC] [--fps FPS] [--crlf]
   subtool fix <input> <output> [--rules RULE1,RULE2] [--select 1-5,8] [--dry-run] [--bidi strip|rle|isolate|rlm] [--persian-digits]
   subtool qc <input> [--profile netflix-en|netflix-fa|netflix-cjk|bbc|ebu]
-  subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...]
+  subtool sync <input> <output> [--shift-ms MS] [--fps-from FPS --fps-to FPS] [--point OLD=NEW ...] [--piecewise] [--extrapolation constant|edge|global]
+  subtool sync-ref <target> <reference> <output> [--no-fps] [--no-cuts] [--snap-ms MS] [--dry-run]
   subtool merge-bilingual <primary> <secondary> <output> [--color #FFFF00]
   subtool replace <input> <output> <find> <replace> [--regex] [--case-sensitive] [--whole-word] [--dot-all]
   subtool multi-replace <input> <output> [--xml rules.xml | --preset common|persian] [--dry-run]
@@ -304,6 +306,8 @@ fn cmd_sync(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
     let mut fps_from = None;
     let mut fps_to = None;
     let mut points = Vec::new();
+    let mut piecewise = false;
+    let mut extrapolation = subcore::ExtrapolationMode::ConstantOffset;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -332,6 +336,13 @@ fn cmd_sync(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
                 let new_t = Timestamp::parse_any(new_s).map_err(|e| e.to_string())?;
                 points.push((old_t, new_t));
             }
+            "--piecewise" => piecewise = true,
+            "--extrapolation" => {
+                i += 1;
+                let val = args.get(i).ok_or("missing --extrapolation value")?;
+                extrapolation = subcore::ExtrapolationMode::parse(val)
+                    .ok_or_else(|| format!("unknown extrapolation mode: {val}"))?;
+            }
             other => return Err(format!("unknown flag: {other}")),
         }
         i += 1;
@@ -341,14 +352,76 @@ fn cmd_sync(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
         change_frame_rate(&mut report.subtitle, src, dst).map_err(|e| e.to_string())?;
     }
     if !points.is_empty() {
-        let model = LinearSync::fit_points(&points).map_err(|e| e.to_string())?;
-        println!("Applied linear sync: scale={:.8}, offset_ms={:.2}", model.scale, model.offset_us / 1000.0);
-        model.apply(&mut report.subtitle);
+        if piecewise {
+            let pw = subcore::PiecewiseSync::from_anchors(&points, extrapolation)
+                .map_err(|e| e.to_string())?;
+            println!("Applied piecewise sync across {} anchor(s)", pw.anchors().len());
+            pw.apply(&mut report.subtitle);
+        } else {
+            let model = LinearSync::fit_points(&points).map_err(|e| e.to_string())?;
+            println!("Applied linear sync: scale={:.8}, offset_ms={:.2}", model.scale, model.offset_us / 1000.0);
+            model.apply(&mut report.subtitle);
+        }
     }
 
     reg.save_file(&report.subtitle, Path::new(output), None, &SaveOptions::default())
         .map_err(|e| e.to_string())?;
     println!("Saved synced subtitle to {output}");
+    Ok(())
+}
+
+fn cmd_sync_ref(reg: &FormatRegistry, args: &[String]) -> Result<(), String> {
+    if args.len() < 3 {
+        return Err("usage: subtool sync-ref <target> <reference> <output> [--no-fps] [--no-cuts] [--snap-ms MS] [--dry-run]".into());
+    }
+    let mut opts = subcore::ReferenceSyncOptions::default();
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--no-fps" => opts.detect_fps_drift = false,
+            "--no-cuts" => opts.detect_mid_movie_cuts = false,
+            "--dry-run" => opts.dry_run = true,
+            "--snap-ms" => {
+                i += 1;
+                opts.snap_threshold_ms = args
+                    .get(i)
+                    .ok_or("missing --snap-ms value")?
+                    .parse()
+                    .map_err(|_| "invalid --snap-ms")?;
+            }
+            other => return Err(format!("unknown flag: {other}")),
+        }
+        i += 1;
+    }
+
+    let mut target_rep = reg
+        .parse_file(Path::new(&args[0]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let ref_rep = reg
+        .parse_file(Path::new(&args[1]), &ParseOptions::default())
+        .map_err(|e| e.to_string())?;
+    let rep = subcore::sync_via_other_subtitle(&mut target_rep.subtitle, &ref_rep.subtitle, &opts)
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Reference sync ({:?}): scale={:.6}, offset={:.1}ms, overlap {:.1}% -> {:.1}%, cuts={}, matched={}",
+        rep.mode,
+        rep.detected_scale,
+        rep.global_offset_ms,
+        rep.before_score * 100.0,
+        rep.confidence * 100.0,
+        rep.detected_cuts,
+        rep.matched_cues
+    );
+    if !opts.dry_run {
+        reg.save_file(
+            &target_rep.subtitle,
+            Path::new(&args[2]),
+            None,
+            &SaveOptions::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        println!("Saved reference-synced subtitle to {}", args[2]);
+    }
     Ok(())
 }
 

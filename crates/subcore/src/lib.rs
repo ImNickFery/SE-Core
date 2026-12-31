@@ -18,6 +18,7 @@
 //! - **Built-in Undo/Redo history stack** ([`HistoryStack`]).
 
 pub mod autobreak;
+pub mod autosync;
 pub mod bridge;
 pub mod cea708;
 pub mod containers;
@@ -104,7 +105,10 @@ pub use selection::{
     set_bookmark_selected, set_comment_selected, set_style_selected, shift_selected,
     strip_comments, toggle_bookmark_selected, toggle_comment_selected, unbreak_selected,
 };
-pub use sync::LinearSync;
+pub use sync::{
+    ExtrapolationMode, LinearSync, PiecewiseSync, ReferenceSyncMode, ReferenceSyncOptions,
+    ReferenceSyncReport, interval_overlap_f1, sync_via_other_subtitle,
+};
 pub use text_length::{
     TextLengthStrategy, calculate_length, chars_per_second_with, is_cjk_char, max_line_length_with,
 };

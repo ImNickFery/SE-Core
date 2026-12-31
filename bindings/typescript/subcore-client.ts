@@ -307,6 +307,50 @@ export class SubcoreClient {
     return this.call<{ points_used: number }>("sync.linear", { doc_id, points });
   }
 
+  piecewiseSync(
+    doc_id: number,
+    opts: (
+      | { points: Array<{ old_ms: number; new_ms: number }> }
+      | { cue_points: Array<{ index: number; target_ms: number }> }
+    ) & {
+      extrapolation?: "constant" | "edge" | "global";
+      clamp_non_negative?: boolean;
+    }
+  ) {
+    return this.call<{ anchor_count: number; cue_count: number }>("sync.piecewise", {
+      doc_id,
+      ...opts,
+    });
+  }
+
+  syncViaReference(
+    doc_id: number,
+    reference_doc_id: number,
+    opts?: {
+      detect_fps_drift?: boolean;
+      detect_mid_movie_cuts?: boolean;
+      max_offset_ms?: number;
+      max_cut_jump_ms?: number;
+      cut_jump_threshold_ms?: number;
+      min_confidence_pct?: number;
+      snap_threshold_ms?: number;
+      dry_run?: boolean;
+    }
+  ) {
+    return this.call<{
+      dry_run: boolean;
+      mode: "global_linear" | "piecewise_cuts";
+      detected_scale_ppm: number;
+      global_offset_ms: number;
+      before_score_pct: number;
+      confidence_pct: number;
+      matched_cues: number;
+      detected_cuts: number;
+      cues_adjusted: number;
+      anchors: Array<{ old_us: number; new_us: number }>;
+    }>("sync.via_reference", { doc_id, reference_doc_id, ...opts });
+  }
+
   find(
     doc_id: number,
     query: string,

@@ -14,7 +14,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-105%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-111%20passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -35,7 +35,7 @@ Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https:
 | **Closed Captions** | CEA-608 / CEA-708 | **CEA-608 SCC** (Pop-On, Roll-Up, Paint-On) + **CEA-708 DTVCC** decoder |
 | **Bitmap Subtitles** | PGS / VobSub / DVBSub | Dedicated `subbitmap` crate: **PGS `.sup`** (load+save), **VobSub `.idx`/`.sub`** (load+save), **DVBSub ETS 300 743** (2/4/8-bpp), **BDN XML + PNG export** |
 | **Fix Common Errors** | 42 fixer classes | **42 canonical-priority, idempotent rules** with **dry-run diff preview** & `FixChange` audit log |
-| **Sync & Drift** | Shift & 2-point adjust | Shift, rational FPS conversion, **multi-point least-squares drift regression**, shot-change snapping & gap bridging |
+| **Sync & Drift** | Shift & 2-point adjust | Shift, rational FPS conversion, **multi-point least-squares**, **`PiecewiseSync`** (w/ commercial-break duration guard), **language-agnostic `sync_via_other_subtitle`** (FPS drift + mid-movie cut detection), shot-change snapping & gap bridging |
 | **UI Integration** | .NET / WinForms / Avalonia | Built-in **JSON-RPC 2.0 `SessionHost`** (`subtool serve`), **C ABI `subffi`** (`subcore.h`), and **TypeScript client** — ready for Flutter, Tauri, Solid/React, Qt, C#, Python, and WASM |
 | **Undo / Redo** | UI-coupled | Built-in core **`HistoryStack`** |
 | **Runtime & Safety** | .NET Runtime + many packages | **`#![forbid(unsafe_code)]`** in core/bitmap/CLI and **0 external crates** |
