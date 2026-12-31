@@ -231,7 +231,7 @@ fn bookmarks_comments_navigation_and_json_lossless_roundtrip() {
 fn scoped_fix_multiple_replace_casing_formatting_dialogue_and_line_breaks() {
     let mut s = Subtitle::new();
     s.cues.push(Cue::new(1, Timestamp::ZERO, Timestamp::from_millis(2000), "<i>UNTOUCHED...   </i>"));
-    s.cues.push(Cue::new(2, Timestamp::from_millis(2500), Timestamp::from_millis(4500), "<i>SELECTED....   </i>"));
+    s.cues.push(Cue::new(2, Timestamp::from_millis(2500), Timestamp::from_millis(4500), "  <i>SELECTED....</i>   "));
     s.cues.push(Cue::new(3, Timestamp::from_millis(5000), Timestamp::from_millis(7000), "   ")); // empty cue selected
     s.cues.push(Cue::new(4, Timestamp::from_millis(7500), Timestamp::from_millis(9500), "-Hi\n-There"));
 
