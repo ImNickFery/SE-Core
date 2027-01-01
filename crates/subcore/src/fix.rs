@@ -210,13 +210,13 @@ impl FixRule {
             Self::TrimLines => 7,
             Self::FixDuplicateSpaces => 8,
             Self::RemoveSpaceBetweenNumbers => 9,
-            Self::FixUnbalancedTags => 10,
-            Self::FixEllipses => 11,
-            Self::FixUnneededPeriods => 12,
-            Self::FixMisreadQuotes => 13,
-            Self::FixDoubleApostrophes => 14,
-            Self::FixDoubleDash => 15,
-            Self::FixUnneededSpaces => 16,
+            Self::FixUnneededSpaces => 10,
+            Self::FixUnbalancedTags => 11,
+            Self::FixEllipses => 12,
+            Self::FixUnneededPeriods => 13,
+            Self::FixMisreadQuotes => 14,
+            Self::FixDoubleApostrophes => 15,
+            Self::FixDoubleDash => 16,
             Self::FixSpacesAroundPunctuation => 17,
             Self::FixMissingOpenBracket => 18,
             Self::AddMissingQuotes => 19,
@@ -234,12 +234,12 @@ impl FixRule {
             Self::FixStartWithUppercaseLetterAfterColon => 31,
             Self::FixStartWithUppercaseLetterAfterParagraph => 32,
             Self::FixSpanishInvertedMarks => 33,
-            Self::FixContinuationStyle => 34,
-            Self::FixShortLines => 35,
-            Self::FixShortDisplayTimes => 36,
-            Self::FixLongDisplayTimes => 37,
-            Self::FixOverlappingTimecodes => 38,
-            Self::FixShortGaps => 39,
+            Self::FixShortDisplayTimes => 34,
+            Self::FixLongDisplayTimes => 35,
+            Self::FixOverlappingTimecodes => 36,
+            Self::FixShortGaps => 37,
+            Self::FixContinuationStyle => 38,
+            Self::FixShortLines => 39,
             Self::Fix3PlusLines => 40,
             Self::FixLongLines => 41,
             Self::FixRtlBiDi => 42,
@@ -424,12 +424,24 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
                 fix_text_rule(&mut working, rule, &mut report, remove_hi_annotations)
             }
             FixRule::FixLongLines => {
+                let limit = opts.max_line_length;
                 let bo = BreakOptions {
-                    max_line_length: opts.max_line_length,
-                    single_line_max: opts.max_line_length,
+                    max_line_length: limit,
+                    single_line_max: limit,
                     preserve_dialogue: true,
                 };
-                fix_text_rule(&mut working, rule, &mut report, |t| auto_break_line(t, &bo));
+                fix_text_rule(&mut working, rule, &mut report, |t| {
+                    // Only re-wrap cues that actually exceed `max_line_length`, so intentional
+                    // 2-line cues (including `FixShortLines` merges) are never collapsed back into 1 line.
+                    let has_long_line = t.split('\n').any(|line| {
+                        crate::rtl::visible_char_count(&crate::richtext::strip_tags(line)) > limit
+                    });
+                    if has_long_line {
+                        auto_break_line(t, &bo)
+                    } else {
+                        t.to_string()
+                    }
+                });
             }
             FixRule::FixPersianText => {
                 let digits = opts.persian_digits;
@@ -1097,11 +1109,25 @@ fn fix_unnecessary_leading_dots(sub: &mut Subtitle, report: &mut FixReport) {
 }
 
 fn fix_unneeded_periods(text: &str) -> String {
-    text.replace("!.", "!")
-        .replace("?.", "?")
-        .replace("؟.", "؟")
-        .replace(",.", ",")
-        .replace("،.", "،")
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        out.push(ch);
+        // Strip a single stray period right after punctuation (e.g. `!.`, `?.`, `؟.`, `،.`),
+        // while preserving multi-dot ellipses (`؟...`, `،...`, `?...`) so it never oscillates
+        // with `FixEllipses`.
+        if matches!(ch, '!' | '?' | '؟' | ',' | '،')
+            && chars.get(i + 1) == Some(&'.')
+            && chars.get(i + 2) != Some(&'.')
+        {
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    out
 }
 
 fn fix_missing_periods(text: &str) -> String {
@@ -1323,8 +1349,8 @@ fn fix_short_lines(
             && (c1_len <= 18 || c2_len <= 18)
             && gap <= max_gap
             && combined_dur <= max_dur
-            && !sub.cues[i].text.trim_start().starts_with('-')
-            && !sub.cues[i + 1].text.trim_start().starts_with('-')
+            && !strip_leading_bidi_and_ws(&sub.cues[i].text).starts_with('-')
+            && !strip_leading_bidi_and_ws(&sub.cues[i + 1].text).starts_with('-')
         {
             let before = sub.cues[i].text.clone();
             let second = sub.cues.remove(i + 1);
@@ -1766,6 +1792,10 @@ fn fix_unneeded_spaces(text: &str) -> String {
     s
 }
 
+fn strip_leading_bidi_and_ws(s: &str) -> &str {
+    s.trim_start_matches(|c: char| c.is_whitespace() || crate::rtl::is_bidi_control(c))
+}
+
 fn fix_hyphens_add_dash(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     if lines.len() != 2 {
@@ -1773,13 +1803,16 @@ fn fix_hyphens_add_dash(text: &str) -> String {
     }
     let (l1_tags, l1_body, l1_trail) = split_outer_tags(lines[0]);
     let (_, l2_body, _) = split_outer_tags(lines[1]);
-    let l1_t = l1_body.trim_start();
-    let l2_t = l2_body.trim_start();
-    if !l1_t.starts_with('-')
-        && !l1_t.is_empty()
-        && (l2_t.starts_with("- ") || l2_t.starts_with("– "))
+    let l1_vis = strip_leading_bidi_and_ws(l1_body);
+    let l2_vis = strip_leading_bidi_and_ws(l2_body);
+    if !l1_vis.starts_with('-')
+        && !l1_vis.starts_with('–')
+        && !l1_vis.is_empty()
+        && (l2_vis.starts_with("- ") || l2_vis.starts_with("– "))
     {
-        return format!("{l1_tags}- {l1_t}{l1_trail}\n{}", lines[1]);
+        let l1_prefix_len = l1_body.len() - l1_vis.len();
+        let l1_bidi_prefix = l1_body[..l1_prefix_len].trim_start();
+        return format!("{l1_tags}{l1_bidi_prefix}- {l1_vis}{l1_trail}\n{}", lines[1]);
     }
     text.to_string()
 }

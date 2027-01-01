@@ -114,3 +114,83 @@ fn regression_persian_multi_space_before_punctuation_and_zwnj_is_single_pass_ide
         "می\u{200c}خواهم کتاب\u{200c}ها را بخوانم!"
     );
 }
+
+#[test]
+fn regression_apply_fixes_selected_preserves_document_cue_numbers() {
+    // Discovered by shard s09_selection_history: apply_fixes_selected rebuilt a temporary
+    // subset Subtitle, called apply_fixes (which renumbered subset 1..K), and copied back
+    // without restoring each cue's original document `number`!
+    use subcore::selection::{CueSelection, apply_fixes_selected};
+
+    let mut sub = Subtitle::new();
+    for i in 0..6 {
+        sub.push_cue(
+            Timestamp::from_millis(i * 2_000),
+            Timestamp::from_millis(i * 2_000 + 1_500),
+            format!("  Cue  {i}  "),
+        );
+    }
+
+    let sel = CueSelection::Indices(vec![2, 4, 5]);
+    let opts = FixOptions {
+        rules: vec![FixRule::TrimLines, FixRule::FixDuplicateSpaces],
+        ..FixOptions::default()
+    };
+    let _ = apply_fixes_selected(&mut sub, &sel, &opts);
+
+    for (idx, cue) in sub.cues.iter().enumerate() {
+        assert_eq!(
+            cue.number,
+            idx + 1,
+            "cue at index {idx} had corrupted number {}",
+            cue.number
+        );
+    }
+    assert_eq!(sub.cues[2].text, "Cue 2");
+    assert_eq!(sub.cues[4].text, "Cue 4");
+}
+
+#[test]
+fn regression_unneeded_periods_preserves_ellipsis_and_add_dash_ignores_bidi() {
+    // Discovered by shard s06_fix_idempotency:
+    // 1) FixUnneededPeriods chopped one dot off `؟...` -> `؟..`, oscillating with FixEllipses.
+    // 2) FixHyphensAddDash didn't skip leading BiDi controls (`\u{2067}`, `\u{200f}`),
+    //    prepending `- ` on every pass to Persian RTL dialogue cues (`- - - سلام`).
+    // 3) FixLongLines unconditionally unwrapped short 2-line cues merged by FixShortLines.
+    let mut sub = Subtitle::new();
+    sub.push_cue(
+        Timestamp::from_millis(1_000),
+        Timestamp::from_millis(2_500),
+        "چرا؟... و سلام،...",
+    );
+    sub.push_cue(
+        Timestamp::from_millis(3_000),
+        Timestamp::from_millis(5_000),
+        "\u{2067}- سلام دنیا\u{2069}\n- حالت چطوره؟",
+    );
+    sub.push_cue(
+        Timestamp::from_millis(5_100),
+        Timestamp::from_millis(6_000),
+        "Hi.",
+    );
+    sub.push_cue(
+        Timestamp::from_millis(6_100),
+        Timestamp::from_millis(7_000),
+        "Bye.",
+    );
+
+    let opts = FixOptions {
+        rules: FixRule::all_rules(),
+        bidi_mode: subcore::rtl::BidiMode::Isolate,
+        ..FixOptions::default()
+    };
+
+    let _ = apply_fixes(&mut sub, &opts);
+    let _ = apply_fixes(&mut sub, &opts);
+    let snap = sub.clone();
+    let r3 = apply_fixes(&mut sub, &opts);
+    assert_eq!(sub, snap, "FixCommonErrors failed to stabilize");
+    assert_eq!(r3.total_changes(), 0, "unexpected pass-3 changes: {:?}", r3.changes);
+    assert!(sub.cues[0].text.contains("؟..."));
+    assert!(!sub.cues[1].text.contains("- -"));
+}

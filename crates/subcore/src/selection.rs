@@ -717,8 +717,10 @@ pub fn apply_fixes_selected(
             let local_i = (c.id as usize).saturating_sub(1);
             if let Some(&orig_i) = indices.get(local_i) {
                 let real_id = sub.cues[orig_i].id;
+                let real_number = sub.cues[orig_i].number;
                 let mut updated = c;
                 updated.id = real_id;
+                updated.number = real_number;
                 sub.cues[orig_i] = updated;
                 survived[local_i] = true;
             }
