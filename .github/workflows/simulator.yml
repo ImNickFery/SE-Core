@@ -1,0 +1,241 @@
+name: Adversarial Simulator (20 Parallel Workers)
+
+on:
+  workflow_dispatch:
+    inputs:
+      intensity:
+        description: "Simulation intensity per worker (standard=2k, heavy=8k, extreme=25k iterations/shard)"
+        type: choice
+        required: true
+        default: "heavy"
+        options:
+          - standard
+          - heavy
+          - extreme
+      seed:
+        description: "Deterministic 64-bit PRNG seed (hex 0x... or decimal)"
+        type: string
+        required: true
+        default: "0x5EC0DE20270101"
+  schedule:
+    # Weekly Sunday 03:00 UTC full 20-worker endurance bug hunt
+    - cron: "0 3 * * 0"
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.101.0"
+
+jobs:
+  simulate:
+    name: "Shard ${{ matrix.suite }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        suite:
+          - s01_time_fps
+          - s02_encodings
+          - s03_formats_text
+          - s04_formats_broadcast
+          - s05_richtext_autobreak
+          - s06_fix_idempotency
+          - s07_regex_redos
+          - s08_multiple_replace
+          - s09_selection_history
+          - s10_sync_autosync
+          - s11_assa_engine
+          - s12_persian_rtl
+          - s13_ocr_dictionary
+          - s14_containers_mkv_mp4
+          - s15_containers_ts_vob
+          - s16_teletext
+          - s17_bitmap_codecs
+          - s18_media_merge_trans
+          - s19_bridge_ffi_chaos
+          - s20_scale_batch_perf
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+          rustc --version
+
+      - name: Build release simulator (se-sim)
+        run: cargo build --release -p se-sim
+
+      - name: Execute adversarial shard (${{ matrix.suite }})
+        id: run_sim
+        env:
+          INPUT_INTENSITY: ${{ github.event.inputs.intensity || 'heavy' }}
+          INPUT_SEED: ${{ github.event.inputs.seed || '0x5EC0DE20270101' }}
+          SUITE_ID: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          case "${INPUT_INTENSITY}" in
+            standard) ITERS=2000 ;;
+            heavy)    ITERS=8000 ;;
+            extreme)  ITERS=25000 ;;
+            *)        ITERS=8000 ;;
+          esac
+
+          mkdir -p sim-reports
+          echo "=== Launching shard ${SUITE_ID} | intensity=${INPUT_INTENSITY} (${ITERS} iters) | seed=${INPUT_SEED} ==="
+          set +e
+          ./target/release/se-sim \
+            --suite "${SUITE_ID}" \
+            --seed "${INPUT_SEED}" \
+            --iterations "${ITERS}" \
+            --report-json "sim-reports/${SUITE_ID}.json"
+          RC=$?
+          set -e
+
+          echo "exit_code=${RC}" >> "$GITHUB_OUTPUT"
+          echo "Shard ${SUITE_ID} finished with exit code ${RC}"
+
+      - name: Upload shard JSON bug report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-report-${{ matrix.suite }}
+          path: sim-reports/${{ matrix.suite }}.json
+          if-no-files-found: warn
+
+      - name: Enforce zero bugs on shard
+        if: steps.run_sim.outputs.exit_code != '0'
+        run: |
+          echo "::error title=Bugs detected in ${SUITE_ID}::Shard ${{ matrix.suite }} exited with code ${{ steps.run_sim.outputs.exit_code }}. Inspect log and uploaded JSON report."
+          exit ${{ steps.run_sim.outputs.exit_code }}
+
+  aggregate:
+    name: "Bug Hunt Dashboard (20 Shards)"
+    needs: [simulate]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Download all 20 shard reports
+        uses: actions/download-artifact@v8
+        with:
+          path: sim-reports
+          pattern: sim-report-*
+          merge-multiple: true
+
+      - name: Aggregate findings & render Job Summary
+        id: summarize
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys
+
+          files = sorted(glob.glob("sim-reports/*.json"))
+          expected_shards = 20
+          reports = []
+          all_bugs = []
+          total_cases = 0
+          total_elapsed_ms = 0
+          max_case_us = 0
+          failed_shards = []
+
+          for path in files:
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              for s in data.get("suites", []):
+                  reports.append(s)
+                  total_cases += s.get("cases_run", 0)
+                  total_elapsed_ms += s.get("elapsed_ms", 0)
+                  max_case_us = max(max_case_us, s.get("max_case_us", 0))
+                  bugs = s.get("bugs", [])
+                  if bugs:
+                      failed_shards.append(s["suite"])
+                      for b in bugs:
+                          all_bugs.append(b)
+
+          reports.sort(key=lambda r: r.get("suite", ""))
+
+          lines = []
+          lines.append("# SE-Core Adversarial Simulator — 20-Worker Bug Hunt Report")
+          lines.append("")
+          lines.append(
+              f"- **Shards Reported:** `{len(reports)} / {expected_shards}`\n"
+              f"- **Total Adversarial Cases Executed:** `{total_cases:,}`\n"
+              f"- **Combined CPU Execution Time:** `{total_elapsed_ms / 1000.0:.2f}s`\n"
+              f"- **Slowest Single Case:** `{max_case_us:,} µs`\n"
+              f"- **Total Unique Bugs Extracted:** `{len(all_bugs)}`"
+          )
+          lines.append("")
+          lines.append("## Per-Worker Shard Results")
+          lines.append("")
+          lines.append("| Shard | Status | Cases | Time (ms) | Max Case (µs) | Bugs |")
+          lines.append("| :--- | :---: | ---: | ---: | ---: | ---: |")
+
+          for r in reports:
+              bug_cnt = r.get("bug_count", len(r.get("bugs", [])))
+              status = "✅ PASS" if bug_cnt == 0 else f"❌ {bug_cnt} BUG(S)"
+              lines.append(
+                  f"| `{r['suite']}` | {status} | {r['cases_run']:,} | {r['elapsed_ms']:,} | {r['max_case_us']:,} | {bug_cnt} |"
+              )
+
+          if all_bugs:
+              lines.append("")
+              lines.append("## Extracted Bugs & Deterministic Reproducers")
+              lines.append("")
+              for idx, b in enumerate(all_bugs[:100], 1):
+                  lines.append(f"### {idx}. `[{b['kind']}]` `{b['suite']}::{b['case']}` (iter={b['iteration']}, seed=`{b['seed']}`)")
+                  if b.get("location"):
+                      lines.append(f"- **Location:** `{b['location']}`")
+                  lines.append(f"- **Message:** `{b['message']}`")
+                  lines.append(f"- **Input Summary:** `{b['input_summary']}`")
+                  lines.append(
+                      f"- **Reproduce:** `cargo run --release -p se-sim -- --suite {b['suite']} --seed {b['seed']} --iterations {b['iteration'] + 1}`"
+                  )
+                  lines.append("")
+
+          summary_md = "\n".join(lines) + "\n"
+          print(summary_md)
+
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as sf:
+                  sf.write(summary_md)
+
+          os.makedirs("sim-summary", exist_ok=True)
+          with open("sim-summary/all-bugs-report.json", "w", encoding="utf-8") as out:
+              json.dump(
+                  {
+                      "shards_reported": len(reports),
+                      "expected_shards": expected_shards,
+                      "total_cases": total_cases,
+                      "total_elapsed_ms": total_elapsed_ms,
+                      "max_case_us": max_case_us,
+                      "total_bugs": len(all_bugs),
+                      "failed_shards": failed_shards,
+                      "bugs": all_bugs,
+                  },
+                  out,
+                  indent=2,
+                  ensure_ascii=False,
+              )
+
+          with open("sim-summary/report.md", "w", encoding="utf-8") as out_md:
+              out_md.write(summary_md)
+
+          if len(reports) < expected_shards:
+              print(f"::error::Only {len(reports)}/{expected_shards} shard reports found!", file=sys.stderr)
+              sys.exit(2)
+          if all_bugs:
+              print(f"::error::Adversarial simulator extracted {len(all_bugs)} bug(s) across {len(failed_shards)} shard(s)!", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+      - name: Upload combined bug report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: se-sim-combined-bug-report
+          path: sim-summary/
+          if-no-files-found: warn

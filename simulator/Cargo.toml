@@ -1,0 +1,19 @@
+[package]
+name = "se-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "20-shard adversarial fuzzing, property-testing, chaos & stress simulator for SE-Core"
+
+[[bin]]
+name = "se-sim"
+path = "src/main.rs"
+
+[dependencies]
+subcore = { path = "../crates/subcore" }
+subbitmap = { path = "../crates/subbitmap" }
+subffi = { path = "../crates/subffi" }
+
+[lints.clippy]
+all = "warn"
