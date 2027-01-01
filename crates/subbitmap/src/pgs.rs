@@ -20,6 +20,10 @@ const SEG_END: u8 = 0x80;
 
 const TICKS_PER_SEC: i128 = 90_000;
 const MAX_ODS_FIRST_DATA: usize = 65_500;
+/// Maximum allowed PGS bitmap dimension (covers up to 8K UHD; blocks 65535×65535 = 4.3 GB DoS bombs).
+const MAX_PGS_DIM: u16 = 8_192;
+/// Maximum allowed PGS bitmap pixel count (32 MiB — covers 8K UHD `7680×4320`).
+const MAX_PGS_PIXELS: usize = 33_554_432;
 
 /// A single decoded or encodable Blu-ray PGS bitmap subtitle cue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +138,15 @@ pub fn parse_pgs(bytes: &[u8]) -> Result<Vec<SupCue>> {
                     prev.end = ds_pts.max(prev.start + Timestamp::from_millis(1));
                     cues.push(prev);
                 }
-                if ds_has_obj && ods_w > 0 && ods_h > 0 && !ods_data.is_empty() {
+                let ods_pixels = (ods_w as usize).saturating_mul(ods_h as usize);
+                if ds_has_obj
+                    && ods_w > 0
+                    && ods_h > 0
+                    && ods_w <= MAX_PGS_DIM
+                    && ods_h <= MAX_PGS_DIM
+                    && ods_pixels <= MAX_PGS_PIXELS
+                    && !ods_data.is_empty()
+                {
                     let pixels = decode_pgs_rle(&ods_data, ods_w, ods_h);
                     open_cue = Some(SupCue {
                         start: ds_pts,
@@ -290,8 +302,13 @@ fn timestamp_to_pts_ticks(ts: Timestamp) -> u32 {
 }
 
 /// Decodes Blu-ray PGS run-length encoded pixel data into row-major indices.
+///
+/// Returns an empty vector if dimensions are zero or exceed the 32 MiB (8K UHD) safety cap.
 pub fn decode_pgs_rle(data: &[u8], width: u16, height: u16) -> Vec<u8> {
-    let total = width as usize * height as usize;
+    let total = (width as usize).saturating_mul(height as usize);
+    if width == 0 || height == 0 || width > MAX_PGS_DIM || height > MAX_PGS_DIM || total > MAX_PGS_PIXELS {
+        return Vec::new();
+    }
     let mut pixels = Vec::with_capacity(total);
     let mut i = 0usize;
 

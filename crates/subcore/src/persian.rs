@@ -302,9 +302,11 @@ fn split_protected_pieces(line: &str) -> Vec<TextPiece<'_>> {
             plain_start = end;
             continue;
         }
-        // 4. URLs (`http://`, `https://`, `www.`) — only check at ASCII `h`/`w` (guaranteed char boundary)
+        // 4. URLs (`http://`, `https://`, `www.`) — only check at ASCII `h`/`w` (guaranteed char boundary).
+        // Guard only against preceding ASCII letters (NOT digits), so `۱۲۳https://...` and
+        // `123https://...` (after Persian→Latin digit conversion) both consistently protect the URL.
         if matches!(bytes[i], b'h' | b'w')
-            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && (i == 0 || !bytes[i - 1].is_ascii_alphabetic())
             && (line[i..].starts_with("http://")
                 || line[i..].starts_with("https://")
                 || line[i..].starts_with("www."))

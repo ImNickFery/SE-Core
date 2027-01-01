@@ -703,7 +703,8 @@ fn fix_dialogue_hyphens(text: &str) -> String {
         .map(|l| {
             let trimmed = l.trim_start();
             if let Some(rest) = trimmed.strip_prefix('-')
-                && rest.starts_with(|c: char| c.is_alphabetic() || c == '<')
+                && (rest.starts_with(|c: char| c.is_alphabetic())
+                    || (rest.starts_with('<') && !rest.starts_with("</")))
                 && !rest.starts_with("--")
             {
                 format!("- {rest}")

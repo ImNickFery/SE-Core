@@ -262,3 +262,40 @@ fn regression_ocr_fix_preserves_ass_vector_drawing_commands() {
         "ASS vector drawing `l` command must NEVER be mutated by OCR fix"
     );
 }
+
+#[test]
+fn regression_persian_url_after_digits_and_dialogue_closing_tag_idempotent() {
+    // Discovered by EXTREME 850k-case run:
+    // 1) s12_persian_rtl (iter=11242, 22859): `۱۲۳https://example.com/a,b?x=1` converted digits
+    //    to `123https://...` on Pass 1, then Pass 2 failed to recognize `https://` after ASCII `3`
+    //    and corrupted `,` and `?` inside the URL!
+    let mut opts = PersianOrthographyOptions::standard();
+    opts.digits = subcore::persian::DigitStyle::Latin;
+    for sample in [
+        "سلام ۱۲۳https://example.com/a,b?x=1 دنیا",
+        "سلام ۱۲۳www.test.org/x?y=2 دنیا",
+    ] {
+        let p1 = normalize_persian_text(sample, &opts);
+        let p2 = normalize_persian_text(&p1, &opts);
+        assert_eq!(p1, p2, "URL after digits failed idempotency: p1={p1:?} p2={p2:?}");
+        assert!(p1.contains("example.com/a,b?x=1") || p1.contains("www.test.org/x?y=2"));
+    }
+
+    // 2) s06_fix_idempotency (iter=14820, 18764): FixUnneededSpaces (`- </b>` -> `-</b>`)
+    //    and FixDialogueHyphens (`-</b>` -> `- </b>`) ping-ponged infinitely!
+    let mut sub = Subtitle::new();
+    sub.push_cue(
+        Timestamp::from_millis(1_000),
+        Timestamp::from_millis(3_000),
+        "- Hello\n- </b>",
+    );
+    let fix_opts = FixOptions {
+        rules: vec![FixRule::FixUnneededSpaces, FixRule::FixDialogueHyphens],
+        ..FixOptions::default()
+    };
+    let _ = apply_fixes(&mut sub, &fix_opts);
+    let snap = sub.clone();
+    let r2 = apply_fixes(&mut sub, &fix_opts);
+    assert_eq!(sub, snap);
+    assert_eq!(r2.total_changes(), 0);
+}
