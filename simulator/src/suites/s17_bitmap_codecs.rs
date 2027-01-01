@@ -62,14 +62,26 @@ pub fn run(ctx: &mut SimContext) {
                 let w = rng.gen_range_usize(32) as u16;
                 let h = rng.gen_range_usize(32) as u16;
                 let _ = decode_pgs_rle(&pgs_buf, w, h);
-                let ticks: Vec<i64> = (0..12)
-                    .map(|k| k * 3750 + rng.gen_range_i64(-10, 10))
+                // Realistic non-whole-second 24.000 fps cue spacing (~1.958s apart over >20s
+                // so 24.0 vs 23.976 diverge by >1800 ticks and 24.0 is unambiguous).
+                let ticks_24: Vec<i64> = (0..12)
+                    .map(|k| k * 3750 * 47 + rng.gen_range_i64(-10, 10))
                     .collect();
-                let fps = detect_pgs_frame_rate(&ticks, rng.next_u8());
+                let fps = detect_pgs_frame_rate(&ticks_24, 0x20);
                 oracle.check(
-                    fps.is_finite() && fps > 0.0,
+                    (fps - 24.0).abs() < 0.01,
                     BugKind::InvariantViolation,
-                    || format!("detect_pgs_frame_rate returned invalid fps={fps}"),
+                    || format!("detect_pgs_frame_rate failed on clean 24fps stream: got {fps}"),
+                );
+                // Arbitrary random PTS timestamps must never panic or return NaN/negative
+                let rand_ticks: Vec<i64> = (0..10)
+                    .map(|_| rng.gen_range_i64(0, 90_000 * 3600))
+                    .collect();
+                let rand_fps = detect_pgs_frame_rate(&rand_ticks, rng.next_u8());
+                oracle.check(
+                    rand_fps.is_finite() && (0.0..=120.0).contains(&rand_fps),
+                    BugKind::InvariantViolation,
+                    || format!("detect_pgs_frame_rate returned invalid random fps={rand_fps}"),
                 );
                 let ms = t0.elapsed().as_millis();
                 oracle.check(

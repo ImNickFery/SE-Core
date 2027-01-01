@@ -372,6 +372,9 @@ fn normalize_persian_line(line: &str, opts: &PersianOrthographyOptions) -> Strin
             continue;
         }
         let mut cur = cleanup_zwnj(&text, false);
+        if is_rtl && opts.fix_spacing {
+            cur = collapse_repeated_ascii_spaces(&cur);
+        }
         if opts.fix_joined_mi {
             cur = fix_joined_mi_verbs(&cur);
         }
@@ -1038,6 +1041,26 @@ fn convert_quotes_to_guillemets(s: &str) -> String {
     out
 }
 
+fn collapse_repeated_ascii_spaces(s: &str) -> String {
+    if !s.contains("  ") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut prev_space = false;
+    for ch in s.chars() {
+        if ch == ' ' {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out
+}
+
 fn fix_persian_spacing(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());
@@ -1045,32 +1068,30 @@ fn fix_persian_spacing(s: &str) -> String {
     let mut i = 0usize;
     while i < chars.len() {
         let ch = chars[i];
-        // Collapse multiple ASCII spaces into one
+        // Consume an entire contiguous run of ASCII spaces and inspect the true
+        // first non-space character so multi-space runs before punctuation (e.g. "   ؟")
+        // are stripped cleanly in a single idempotent pass.
         if ch == ' ' {
-            if out.ends_with(' ') {
+            while i < chars.len() && chars[i] == ' ' {
                 i += 1;
-                continue;
             }
-            // Drop space immediately before closing punctuation (`،`, `؛`, `؟`, `!`, `:`, `»`, `)`, `]`)
-            // and before `.` (except ellipsis `...` after a word)
-            if let Some(&next) = chars.get(i + 1) {
+            if let Some(&next) = chars.get(i) {
                 let is_ellipsis = next == '.'
-                    && chars.get(i + 2) == Some(&'.')
-                    && chars.get(i + 3) == Some(&'.');
+                    && chars.get(i + 1) == Some(&'.')
+                    && chars.get(i + 2) == Some(&'.');
                 if matches!(next, '،' | '؛' | '؟' | '!' | ':' | '»' | ')' | ']')
                     || (next == '.' && !is_ellipsis)
                 {
-                    i += 1;
                     continue;
                 }
             }
-            // Drop space immediately after opening brackets (`«`, `(`, `[`)
+            // Drop space run immediately after opening brackets (`«`, `(`, `[`)
             if out.ends_with(['«', '(', '[']) {
-                i += 1;
                 continue;
             }
-            out.push(' ');
-            i += 1;
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
             continue;
         }
 

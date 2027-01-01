@@ -512,7 +512,12 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
                 fix_text_rule(&mut working, rule, &mut report, fix_uppercase_i_inside_words)
             }
             FixRule::FixShortGaps => {
-                fix_short_gaps(&mut working, opts.min_gap_ms, &mut report);
+                fix_short_gaps(
+                    &mut working,
+                    opts.min_gap_ms,
+                    opts.max_duration_ms,
+                    &mut report,
+                );
             }
             FixRule::FixShortLines => {
                 fix_short_lines(&mut working, opts.max_line_length, opts.max_duration_ms, &mut report);
@@ -843,7 +848,12 @@ fn fix_short_durations(sub: &mut Subtitle, min_ms: i64, min_gap_ms: i64, report:
             let mut desired_end = sub.cues[i].start + min_dur;
             if i + 1 < len {
                 let cap = sub.cues[i + 1].start - min_gap;
-                if cap > sub.cues[i].start && desired_end > cap {
+                if cap <= sub.cues[i].start {
+                    // Next cue starts simultaneously or already overlaps; extending would
+                    // collide into cue[i + 1] and oscillate with FixOverlappingTimecodes.
+                    continue;
+                }
+                if desired_end > cap {
                     desired_end = cap;
                 }
             }
@@ -1257,23 +1267,34 @@ fn fix_uppercase_i_inside_words(text: &str) -> String {
     out
 }
 
-fn fix_short_gaps(sub: &mut Subtitle, min_gap_ms: i64, report: &mut FixReport) {
+fn fix_short_gaps(
+    sub: &mut Subtitle,
+    min_gap_ms: i64,
+    max_duration_ms: i64,
+    report: &mut FixReport,
+) {
     let min_gap = Timestamp::from_millis(min_gap_ms);
+    let max_dur = Timestamp::from_millis(max_duration_ms);
     let max_close = Timestamp::from_millis(min_gap_ms.saturating_mul(2).max(100));
     for i in 0..sub.cues.len().saturating_sub(1) {
         let gap = sub.cues[i + 1].start - sub.cues[i].end;
-        if gap > Timestamp::ZERO && gap < max_close && gap != min_gap && sub.cues[i + 1].start - min_gap > sub.cues[i].start {
-            let before = sub.cues[i].end.format_srt();
+        if gap > Timestamp::ZERO && gap < max_close && gap != min_gap {
             let new_end = sub.cues[i + 1].start - min_gap;
-            if new_end != sub.cues[i].end && new_end > sub.cues[i].start {
-                sub.cues[i].end = new_end;
-                report.changes.push(FixChange {
-                    cue_number: i + 1,
-                    rule: FixRule::FixShortGaps,
-                    before,
-                    after: new_end.format_srt(),
-                });
+            if new_end <= sub.cues[i].start || new_end == sub.cues[i].end {
+                continue;
             }
+            // Never stretch a cue past `max_duration_ms` (which would oscillate with FixLongDisplayTimes).
+            if new_end > sub.cues[i].end && (new_end - sub.cues[i].start) > max_dur {
+                continue;
+            }
+            let before = sub.cues[i].end.format_srt();
+            sub.cues[i].end = new_end;
+            report.changes.push(FixChange {
+                cue_number: i + 1,
+                rule: FixRule::FixShortGaps,
+                before,
+                after: new_end.format_srt(),
+            });
         }
     }
 }

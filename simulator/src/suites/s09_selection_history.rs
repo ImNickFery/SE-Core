@@ -198,11 +198,28 @@ pub fn run(ctx: &mut SimContext) {
                         );
                     }
 
-                    snapshots.push(doc.clone());
+                    // Only record a snapshot when the op actually mutated `doc`
+                    // (matching `HistoryStack::execute`'s documented no-op suppression).
+                    if &doc != snapshots.last().unwrap() {
+                        snapshots.push(doc.clone());
+                    }
+                    oracle.check(
+                        history.undo_len() == snapshots.len() - 1,
+                        BugKind::InvariantViolation,
+                        || {
+                            format!(
+                                "HistoryStack undo_len drift at step {step}: history={} expected={}",
+                                history.undo_len(),
+                                snapshots.len() - 1
+                            )
+                        },
+                    );
                 }
 
+                let mut_count = snapshots.len() - 1;
+
                 // Exact Undo model check all the way back to step 0!
-                for step in (0..steps).rev() {
+                for step in (0..mut_count).rev() {
                     let undone = history.undo(&mut doc);
                     oracle.check(
                         undone.is_some(),
@@ -215,9 +232,14 @@ pub fn run(ctx: &mut SimContext) {
                         || format!("undo state mismatch at step {step}"),
                     );
                 }
+                oracle.check(
+                    history.undo(&mut doc).is_none(),
+                    BugKind::InvariantViolation,
+                    || "extra undo past initial state returned Some".into(),
+                );
 
                 // Exact Redo model check all the way forward to final state!
-                for (step, expected) in snapshots.iter().enumerate().take(steps + 1).skip(1) {
+                for (step, expected) in snapshots.iter().enumerate().take(mut_count + 1).skip(1) {
                     let redone = history.redo(&mut doc);
                     oracle.check(
                         redone.is_some(),
@@ -230,6 +252,11 @@ pub fn run(ctx: &mut SimContext) {
                         || format!("redo state mismatch at step {step}"),
                     );
                 }
+                oracle.check(
+                    history.redo(&mut doc).is_none(),
+                    BugKind::InvariantViolation,
+                    || "extra redo past head returned Some".into(),
+                );
             },
         );
 

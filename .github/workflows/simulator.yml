@@ -132,7 +132,7 @@ jobs:
           python3 - <<'PY'
           import glob, json, os, sys
 
-          files = sorted(glob.glob("sim-reports/*.json"))
+          files = sorted(glob.glob("sim-reports/**/*.json", recursive=True))
           expected_shards = 20
           reports = []
           all_bugs = []
@@ -144,9 +144,12 @@ jobs:
           for path in files:
               with open(path, "r", encoding="utf-8") as f:
                   data = json.load(f)
-              for s in data.get("suites", []):
+              items = data if isinstance(data, list) else [data]
+              for s in items:
+                  if "suite" not in s:
+                      continue
                   reports.append(s)
-                  total_cases += s.get("cases_run", 0)
+                  total_cases += s.get("cases_executed", 0)
                   total_elapsed_ms += s.get("elapsed_ms", 0)
                   max_case_us = max(max_case_us, s.get("max_case_us", 0))
                   bugs = s.get("bugs", [])
@@ -165,7 +168,7 @@ jobs:
               f"- **Total Adversarial Cases Executed:** `{total_cases:,}`\n"
               f"- **Combined CPU Execution Time:** `{total_elapsed_ms / 1000.0:.2f}s`\n"
               f"- **Slowest Single Case:** `{max_case_us:,} µs`\n"
-              f"- **Total Unique Bugs Extracted:** `{len(all_bugs)}`"
+              f"- **Total Bugs Recorded:** `{len(all_bugs)}`"
           )
           lines.append("")
           lines.append("## Per-Worker Shard Results")
@@ -177,7 +180,7 @@ jobs:
               bug_cnt = r.get("bug_count", len(r.get("bugs", [])))
               status = "✅ PASS" if bug_cnt == 0 else f"❌ {bug_cnt} BUG(S)"
               lines.append(
-                  f"| `{r['suite']}` | {status} | {r['cases_run']:,} | {r['elapsed_ms']:,} | {r['max_case_us']:,} | {bug_cnt} |"
+                  f"| `{r['suite']}` | {status} | {r['cases_executed']:,} | {r['elapsed_ms']:,} | {r['max_case_us']:,} | {bug_cnt} |"
               )
 
           if all_bugs:
@@ -185,13 +188,12 @@ jobs:
               lines.append("## Extracted Bugs & Deterministic Reproducers")
               lines.append("")
               for idx, b in enumerate(all_bugs[:100], 1):
-                  lines.append(f"### {idx}. `[{b['kind']}]` `{b['suite']}::{b['case']}` (iter={b['iteration']}, seed=`{b['seed']}`)")
-                  if b.get("location"):
-                      lines.append(f"- **Location:** `{b['location']}`")
+                  seed_hex = f"0x{b['seed']:x}" if isinstance(b.get("seed"), int) else str(b.get("seed"))
+                  lines.append(f"### {idx}. `[{b['kind']}]` `{b['suite']}::{b['subcase']}` (iter={b['iteration']}, seed=`{seed_hex}`)")
                   lines.append(f"- **Message:** `{b['message']}`")
-                  lines.append(f"- **Input Summary:** `{b['input_summary']}`")
+                  lines.append(f"- **Input Summary:** `{b['reproducer']}`")
                   lines.append(
-                      f"- **Reproduce:** `cargo run --release -p se-sim -- --suite {b['suite']} --seed {b['seed']} --iterations {b['iteration'] + 1}`"
+                      f"- **Reproduce:** `cargo run --release -p se-sim -- --suite {b['suite']} --seed {seed_hex} --iterations {b['iteration'] + 1}`"
                   )
                   lines.append("")
 
