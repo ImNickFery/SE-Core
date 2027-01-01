@@ -212,12 +212,12 @@ impl FixRule {
             Self::TrimLines => 9,
             Self::FixDuplicateSpaces => 10,
             Self::RemoveSpaceBetweenNumbers => 11,
-            Self::FixEllipses => 12,
-            Self::FixUnneededPeriods => 13,
-            Self::FixMisreadQuotes => 14,
-            Self::FixDoubleApostrophes => 15,
-            Self::FixDoubleDash => 16,
-            Self::FixSpacesAroundPunctuation => 17,
+            Self::FixSpacesAroundPunctuation => 12,
+            Self::FixEllipses => 13,
+            Self::FixUnneededPeriods => 14,
+            Self::FixMisreadQuotes => 15,
+            Self::FixDoubleApostrophes => 16,
+            Self::FixDoubleDash => 17,
             Self::FixMissingOpenBracket => 18,
             Self::AddMissingQuotes => 19,
             Self::FixDialogsOnOneLine => 20,
@@ -226,8 +226,8 @@ impl FixRule {
             Self::FixHyphensRemoveDashSingleLine => 23,
             Self::MergeSameTimeCodes => 24,
             Self::RemoveEmptyLinesAndCues => 25,
-            Self::FixUnnecessaryLeadingDots => 26,
-            Self::FixMissingPeriodsAtEndOfLine => 27,
+            Self::FixMissingPeriodsAtEndOfLine => 26,
+            Self::FixUnnecessaryLeadingDots => 27,
             Self::FixCasing => 28,
             Self::FixAloneLowercaseI => 29,
             Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => 30,
@@ -716,32 +716,74 @@ fn fix_dialogue_hyphens(text: &str) -> String {
 }
 
 fn fix_ocr_errors(text: &str) -> String {
-    let mut out = text
-        .replace('|', "I")
-        .replace('\u{FB00}', "ff")
-        .replace('\u{FB01}', "fi")
-        .replace('\u{FB02}', "fl")
-        .replace('\u{FB03}', "ffi")
-        .replace('\u{FB04}', "ffl");
-    // Fix standalone lowercase `l` surrounded by spaces / punctuation in English lines.
-    if !crate::rtl::line_is_rtl(&out) {
-        let chars: Vec<char> = out.chars().collect();
-        let mut rebuilt = String::with_capacity(out.len());
-        for i in 0..chars.len() {
-            if chars[i] == 'l' {
+    let is_rtl = crate::rtl::line_is_rtl(text);
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    let mut in_ass_drawing = false;
+
+    while i < chars.len() {
+        // Preserve ASS override blocks `{...}` verbatim and track `\p1..9` / `\p0` vector drawing mode!
+        if chars[i] == '{'
+            && let Some(rel) = chars[i + 1..].iter().position(|&c| c == '}')
+        {
+            let block: String = chars[i..=i + 1 + rel].iter().collect();
+            if let Some(inner) = block.strip_prefix("{\\").and_then(|s| s.strip_suffix('}')) {
+                for cmd in inner.split('\\') {
+                    if let Some(rest) = cmd.strip_prefix('p')
+                        && !rest.is_empty()
+                        && rest.chars().all(|c| c.is_ascii_digit())
+                    {
+                        in_ass_drawing = rest != "0";
+                    }
+                }
+            }
+            out.push_str(&block);
+            i += rel + 2;
+            continue;
+        }
+        // Preserve HTML/WebVTT tags `<...>` verbatim
+        if chars[i] == '<'
+            && let Some(rel) = chars[i + 1..].iter().position(|&c| c == '>')
+            && chars[i + 1..i + 1 + rel]
+                .first()
+                .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/')
+        {
+            for &c in &chars[i..=i + 1 + rel] {
+                out.push(c);
+            }
+            i += rel + 2;
+            continue;
+        }
+        // Never mutate ASS vector drawing commands (`{\p1}m 0 0 l 50 50{\p0}`)!
+        if in_ass_drawing {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+
+        match chars[i] {
+            '|' => out.push('I'),
+            '\u{FB00}' => out.push_str("ff"),
+            '\u{FB01}' => out.push_str("fi"),
+            '\u{FB02}' => out.push_str("fl"),
+            '\u{FB03}' => out.push_str("ffi"),
+            '\u{FB04}' => out.push_str("ffl"),
+            'l' if !is_rtl => {
                 let prev_bound = i == 0 || !chars[i - 1].is_alphabetic();
                 let next_bound = i + 1 == chars.len()
                     || (!chars[i + 1].is_alphabetic() && chars[i + 1] != '.');
                 let prev_tag = i > 0 && chars[i - 1] == '<';
                 let next_tag = i + 1 < chars.len() && chars[i + 1] == '>';
                 if prev_bound && next_bound && !prev_tag && !next_tag {
-                    rebuilt.push('I');
-                    continue;
+                    out.push('I');
+                } else {
+                    out.push('l');
                 }
             }
-            rebuilt.push(chars[i]);
+            other => out.push(other),
         }
-        out = rebuilt;
+        i += 1;
     }
     out
 }

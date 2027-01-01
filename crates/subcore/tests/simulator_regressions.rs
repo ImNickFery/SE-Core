@@ -239,3 +239,26 @@ fn regression_dialogue_dash_before_punct_and_continuation_bidi_no_six_dots() {
     assert!(sub.cues.iter().all(|c| !c.text.contains("......")));
     assert!(sub.cues.last().is_some_and(|c| !c.text.ends_with("\u{202c}.")));
 }
+
+#[test]
+fn regression_ocr_fix_preserves_ass_vector_drawing_commands() {
+    // Discovered by shard s06_fix_idempotency (Round 4): fix_ocr_errors turned standalone
+    // lowercase `l` (line-to) inside `{\p1}m 0 0 l 50 50{\p0}` into `I`, breaking ASS drawings!
+    let mut sub = Subtitle::new();
+    sub.push_cue(
+        Timestamp::from_millis(1_000),
+        Timestamp::from_millis(3_000),
+        "{\\p1}m 0 0 l 50 50{\\p0} l'm here | ok",
+    );
+
+    let opts = FixOptions {
+        rules: vec![FixRule::FixOcrCommonErrors],
+        ..FixOptions::default()
+    };
+    let _ = apply_fixes(&mut sub, &opts);
+    assert_eq!(
+        sub.cues[0].text,
+        "{\\p1}m 0 0 l 50 50{\\p0} I'm here I ok",
+        "ASS vector drawing `l` command must NEVER be mutated by OCR fix"
+    );
+}

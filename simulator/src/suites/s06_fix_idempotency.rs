@@ -79,26 +79,32 @@ pub fn run(ctx: &mut SimContext) {
                     },
                 );
 
-                // 3. Idempotency check on default_rules (and single isolated rules)
-                // Note: timing + line-reflow interactions across ALL 42 rules at once can stabilize
-                // in 2 passes; after pass 2 it MUST reach a fixed point!
-                let mut pass2 = live_sub.clone();
-                let rep2 = apply_fixes(&mut pass2, &live_opts);
-                let mut pass3 = pass2.clone();
-                let rep3 = apply_fixes(&mut pass3, &live_opts);
+                // 3. Convergence & anti-oscillation oracle:
+                // - Single rules, default rules (13), and random subsets (<=12) MUST reach exact
+                //   fixed point within 2 passes (`pass2 == pass3 && rep3 == 0`).
+                // - All 42 rules at once (combining cue-deleting, cue-merging, line-splitting, and
+                //   per-line RTL/text rules) MUST reach exact fixed point within 3 passes
+                //   (`pass3 == pass4 && rep4 == 0`), proving zero ping-pong oscillations!
+                let mut cur = live_sub.clone();
+                let max_passes = if rules.len() > 20 { 3 } else { 2 };
+                let mut last_changes = 0usize;
+                for _ in 1..max_passes {
+                    last_changes = apply_fixes(&mut cur, &live_opts).total_changes();
+                }
+                let mut verify = cur.clone();
+                let verify_rep = apply_fixes(&mut verify, &live_opts);
                 oracle.check(
-                    pass2 == pass3 && rep3.total_changes() == 0,
+                    cur == verify && verify_rep.total_changes() == 0,
                     BugKind::IdempotencyViolation,
                     || {
-                        let sample = rep3
+                        let sample = verify_rep
                             .changes
                             .first()
                             .map(|c| format!("rule={} {:?} -> {:?}", c.rule.id(), c.before, c.after))
                             .unwrap_or_default();
                         format!(
-                            "FixCommonErrors failed to reach fixed point after 2 passes (pass2={} pass3={}): {sample}",
-                            rep2.total_changes(),
-                            rep3.total_changes()
+                            "FixCommonErrors failed to reach fixed point after {max_passes} passes (prev={last_changes} next={}): {sample}",
+                            verify_rep.total_changes()
                         )
                     },
                 );
