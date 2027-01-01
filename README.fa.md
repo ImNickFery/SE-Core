@@ -6,15 +6,17 @@
 
 طراحی‌شده با الهام از تجربیات چندین‌سالهٔ [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) و بازمهندسی‌شده از پایه برای زمان‌بندی دقیق عدد صحیح، ایمنی حافظه، پشتیبانی بومی از فارسی/RTL و زبان‌های شرق آسیا (CJK)، اتصال آماده به انواع UI و صفر وابستگی خارجی.
 
-[English](README.md) · [فارسی](README.fa.md) · [راهنمای اتصال به UI](docs/UI_INTEGRATION.md) · [ریلیزهای آماده (۱۶ معماری)](https://github.com/ImNickFery/SE-Core/releases)
+[English](README.md) · [فارسی](README.fa.md) · [گزارش باگ‌ها و اصلاحات](docs/BUGFIXES.fa.md) · [شبیه‌ساز ۲۰ شارده](simulator/README.md) · [راهنمای اتصال به UI](docs/UI_INTEGRATION.md) · [ریلیزهای آماده (۱۶ معماری)](https://github.com/ImNickFery/SE-Core/releases)
 
 [![CI](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml)
+[![Simulator](https://github.com/ImNickFery/SE-Core/actions/workflows/simulator.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/simulator.yml)
 [![Release](https://img.shields.io/github/v/release/ImNickFery/SE-Core?label=Release)](https://github.com/ImNickFery/SE-Core/releases)
 ![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-147%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-156%20passing-brightgreen)
+![Sim Cases](https://img.shields.io/badge/Adversarial%20Sim-848k%2B%20cases%20(20%2F20%20pass)-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -53,6 +55,9 @@ flowchart LR
     CLI["crates/subtool<br/>(CLI و سرور JSON-RPC 2.0)"] --> Core["crates/subcore<br/>(هستهٔ متنی، پخش، کانتینرها، QC، sync، fix و bridge)"]
     FFI["crates/subffi<br/>(C ABI cdylib/staticlib + subcore.h)"] --> Core
     BMP["crates/subbitmap<br/>(PGS، VobSub، DVBSub، خروجی BDN PNG)"] --> Core
+    SIM["simulator<br/>(se-sim: شبیه‌ساز خصمانه ۲۰ شارده)"] --> Core
+    SIM --> BMP
+    SIM --> FFI
     TS["bindings/typescript<br/>(کلاینت تایپ‌شدهٔ JSON-RPC)"] -.-> CLI
     TS -.-> FFI
 ```
@@ -61,10 +66,11 @@ flowchart LR
 
 | بخش | نقش |
 |---|---|
-| [`crates/subcore`](crates/subcore) | هستهٔ اصلی (`#![forbid(unsafe_code)]`): زمان‌بندی دقیق، AST، ۲۱ انکودینگ (شامل ۵ CJK)، ۳۰ کدک، CEA-708، دماکسرهای MKV/MP4(elst+DASH)/TS، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، دیکشنری اسامی و Casing، ادغام Roll-Up/خطوط کوتاه، خط لولهٔ ترجمه و دوزبانه، waveform/VAD صوتی، همگام‌سازی، جست‌وجو، Undo/Redo و `SessionHost` مبتنی بر JSON-RPC 2.0. |
-| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup` همراه با تشخیص نرخ فریم از گرید PTS)، DVD VobSub (`.idx`/`.sub`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، BT.709 YCbCr ↔ RGBA، برش شفافیت و binarization برای OCR. |
+| [`crates/subcore`](crates/subcore) | هستهٔ اصلی (`#![forbid(unsafe_code)]`): زمان‌بندی دقیق، AST، ۲۱ انکودینگ (شامل ۵ CJK)، ۳۰ کدک، CEA-708، دماکسرهای MKV/MP4(elst+DASH)/TS/MPEG-PS(VOB)/Teletext، Chapters، ۴۲ قانون `FixCommonErrors`، پروفایل‌های QC، موتور پیشرفتهٔ ASSA، نیم‌فاصله و نگارش فارسی، `OcrFixEngine`، Regex خطی‌زمان و `MultipleReplace`، `CueSelection`، `Batch Convert`، همگام‌سازی، Undo/Redo و `SessionHost` مبتنی بر JSON-RPC 2.0. |
+| [`crates/subbitmap`](crates/subbitmap) | کدک‌های باینری زیرنویس تصویری (`#![forbid(unsafe_code)]` و مقاوم در برابر DoS تا سقف 8K UHD): Blu-ray PGS (`.sup` همراه با تشخیص نرخ فریم از گرید PTS)، DVD VobSub (`.idx`/`.sub`/`decode_vob_stream`)، DVB Subtitles (ETS 300 743)، خروجی BDN XML + PNG بدون وابستگی، BT.709 YCbCr ↔ RGBA، برش شفافیت و binarization برای OCR. |
 | [`crates/subffi`](crates/subffi) | کتابخانهٔ استاندارد **C ABI** (`cdylib` + `staticlib`) همراه با [`include/subcore.h`](crates/subffi/include/subcore.h) برای اتصال از C/C++/Qt، C#، Swift، Go، Dart/Flutter و Python. |
 | [`crates/subtool`](crates/subtool) | ابزار خط فرمان (`#![forbid(unsafe_code)]`) با الهام از `seconv` به همراه دستور `subtool serve` (سرور JSON-RPC 2.0 روی `stdin`/`stdout`). |
+| [`simulator`](simulator) | شبیه‌ساز خصمانهٔ **۲۰ شارده بدون وابستگی (`se-sim`)** جهت به چالش کشیدن هم‌زمان کل هسته روی ۲۰ ورکر GitHub Actions (**۸۴۸٬۹۵۳ کیس `EXTREME` با ۰ باگ**). راهنما در [`simulator/README.md`](simulator/README.md). |
 | [`bindings/typescript`](bindings/typescript/subcore-client.ts) | کلاینت TypeScript بدون وابستگی (`SubcoreClient`) برای Tauri، Electron، SolidJS/React و WASM. |
 
 ---
@@ -184,14 +190,25 @@ subtool fix raw.fa.srt clean.fa.srt --rules persian,rtl-bidi --bidi rle --persia
 # کنترل کیفیت پخش (QC)
 subtool qc clean.fa.srt --profile netflix-fa
 
-# همگام‌سازی: جابه‌جایی، تبدیل کسری FPS و رگرسیون خطی چندنقطه‌ای
+# همگام‌سازی: جابه‌جایی، تبدیل کسری FPS، رگرسیون چندنقطه‌ای / تکه‌ای یا همگام‌سازی خودکار با زیرنویس مرجع
 subtool sync movie.srt synced.srt \
   --point 00:01:00,000=00:01:02,500 \
   --point 01:00:00,000=01:00:05,200
+subtool sync-ref drifted.srt reference.srt aligned.srt
 
-# ادغام دوزبانه و جست‌وجو/جایگزینی ایمن در برابر تگ
+# نگارش هوشمند فارسی، اصلاح OCR و ابزارهای ASSA
+subtool persian-fix raw.fa.srt clean.fa.srt --preset standard --digits persian
+subtool ocr-fix ocr.srt clean.srt --lang en
+subtool assa-resample sub.ass sub.1080p.ass --width 1920 --height 1080 --layout-width 1920 --layout-height 1080
+subtool assa-karaoke sub.1080p.ass sub.kar.ass --kind kf
+
+# تبدیل گروهی بازگشتی چندمرحله‌ای (Batch Convert)
+subtool batch-convert ./subs_in --to vtt --out-dir ./subs_out --persian standard --ocr auto --qc netflix-fa
+
+# ادغام دوزبانه و جست‌وجو/جایگزینی ایمن در برابر تگ و MultipleReplace
 subtool merge-bilingual en.srt fa.srt dual.srt --color "#FFFF00"
 subtool replace movie.srt out.srt "old" "new" --whole-word
+subtool multi-replace raw.fa.srt clean.fa.srt --preset persian
 
 # فهرست و استخراج بومی زیرنویس از کانتینر (بدون FFmpeg)
 subtool tracks movie.mkv
@@ -204,6 +221,31 @@ subtool serve
 <div dir="rtl">
 
 برای نمونه کدهای کامل اتصال به **Tauri، Electron، Python (`ctypes`) و C/C++** فایل [`docs/UI_INTEGRATION.md`](docs/UI_INTEGRATION.md) را ببینید.
+
+---
+
+## شبیه‌ساز خصمانه ۲۰ ورکر و گزارش کامل باگ‌های برطرف‌شده
+
+`SE-Core` دارای یک شبیه‌ساز بدون وابستگی ۲۰ شارده ([`simulator/`](simulator/README.md)) است که روی **۲۰ ورکر هم‌زمان GitHub Actions** ([`.github/workflows/simulator.yml`](.github/workflows/simulator.yml)) اجرا می‌شود و تمام بخش‌های هسته را با فازینگ باینری structure-aware، بمب‌های ReDoS، اوراکل Idempotency و Dry-Run، مدل‌چکینگ Undo/Redo در `HistoryStack`، آزمون Chaos روی C ABI و استقامت فیلم ۵۰٬۰۰۰ کیویی محک می‌زند.
+
+</div>
+
+```sh
+# نمایش فهرست ۲۰ شارد شبیه‌ساز
+cargo run --release -p se-sim -- list
+
+# اجرای یک شارد به‌صورت محلی با Seed دترمینستیک
+cargo run --release -p se-sim -- --suite s17_bitmap_codecs --seed 0x5EC0DE20270101 --iterations 8000
+
+# اجرای هم‌زمان هر ۲۰ ورکر روی GitHub Actions (standard / heavy / extreme)
+gh workflow run simulator.yml -f intensity=extreme -f seed=0x5EC0DE20270101
+```
+
+<div dir="rtl">
+
+در نسخه **`v0.1.3`** این شبیه‌ساز طی **۸۴۸٬۹۵۳ کیس خصمانه** موفق به استخراج و ریشه‌کنی **۱۳ باگ واقعی و امنیتی** (از جمله بمب DoS/OOM ۴.۲۹ گیگابایتی در فایل ۲۱۲ بایتی PGS/DVB، خراب‌شدن شماره کیوها در `apply_fixes_selected`، خراب‌شدن دستور وکتور ASS در `fix_ocr_errors`، خرابی URL پشت اعداد فارسی و نوسان‌های `FixCommonErrors`) شد و در نهایت **۲۰ از ۲۰ شارد با ۰ باگ** سبز شدند.
+
+شرح دقیق و ریشه‌ای تمام باگ‌های برطرف‌شده از `v0.1.1` تا `v0.1.3` را در [**`docs/BUGFIXES.fa.md`**](docs/BUGFIXES.fa.md) ([نسخه انگلیسی](docs/BUGFIXES.md)) بخوانید.
 
 ---
 
@@ -220,9 +262,10 @@ cargo build --release --workspace
 
 <div dir="rtl">
 
-**وضعیت تأییدشده روی CI (Ubuntu 26.04 + Rust 1.101.0):**
-- **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۴ کریت
-- **تست‌ها:** **۱۴۷ تست موفق** (۱۳۲ تست در `subcore` + ۱۴ تست در `subbitmap` + ۱ تست در `subffi`) + doc-testها
+**وضعیت تأییدشده روی CI و شبیه‌ساز (Ubuntu 26.04 + Rust 1.101.0):**
+- **Strict Clippy (`-D warnings`):** صفر خطا، صفر هشدار در هر ۵ کریت workspace
+- **تست‌های خودکار:** **۱۵۶ تست موفق** (`۱۴۰` در `subcore` + `۱۵` در `subbitmap` + `۱` در `subffi`) + doc-testها
+- **شبیه‌ساز ۲۰ ورکر (`EXTREME`):** **۸۴۸٬۹۵۳ کیس**، **۲۰/۲۰ موفق**، **۰ باگ** و **۰ Panic** (اجرا در `1m52s`)
 - **Release build و smoke testهای کامل `subtool` و `subtool serve`**
 
 > **نکته برای ویندوز:** اجرای `cargo test` و لینک کردن باینری `.exe`/`.dll` با هدف `x86_64-pc-windows-msvc` نیاز به نصب **Desktop development with C++** (برای `link.exe`) دارد. دستورات `cargo clippy` و `cargo check` بدون لینکر نیز اجرا می‌شوند.

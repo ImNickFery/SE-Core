@@ -6,15 +6,17 @@
 
 Inspired by years of battle-tested lessons from [Subtitle Edit (`libse`)](https://github.com/SubtitleEdit/subtitleedit) — redesigned from the ground up for exact integer timing, memory safety, native Persian/RTL & CJK support, multi-UI integration, and zero external dependencies.
 
-[English](README.md) · [فارسی](README.fa.md) · [UI Integration Guide](docs/UI_INTEGRATION.md) · [Releases (16 Targets)](https://github.com/ImNickFery/SE-Core/releases)
+[English](README.md) · [فارسی](README.fa.md) · [Bugfix & Security Log](docs/BUGFIXES.md) · [20-Shard Simulator](simulator/README.md) · [UI Integration Guide](docs/UI_INTEGRATION.md) · [Releases (16 Targets)](https://github.com/ImNickFery/SE-Core/releases)
 
 [![CI](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/ci.yml)
+[![Simulator](https://github.com/ImNickFery/SE-Core/actions/workflows/simulator.yml/badge.svg)](https://github.com/ImNickFery/SE-Core/actions/workflows/simulator.yml)
 [![Release](https://img.shields.io/github/v/release/ImNickFery/SE-Core?label=Release)](https://github.com/ImNickFery/SE-Core/releases)
 ![Rust](https://img.shields.io/badge/Rust-1.101.0-orange?logo=rust)
 ![Edition](https://img.shields.io/badge/Edition-2024-blue)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)
 ![Core Unsafe](https://img.shields.io/badge/core%20unsafe-forbidden-success)
-![Tests](https://img.shields.io/badge/Tests-147%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-156%20passing-brightgreen)
+![Sim Cases](https://img.shields.io/badge/Adversarial%20Sim-848k%2B%20cases%20(20%2F20%20pass)-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-lightgrey)
 
 </div>
@@ -49,16 +51,20 @@ flowchart LR
     CLI["crates/subtool<br/>(CLI & JSON-RPC 2.0 server)"] --> Core["crates/subcore<br/>(text, broadcast, containers, QC, sync, fix, bridge)"]
     FFI["crates/subffi<br/>(C ABI cdylib/staticlib + subcore.h)"] --> Core
     BMP["crates/subbitmap<br/>(PGS, VobSub, DVBSub, BDN PNG)"] --> Core
+    SIM["simulator<br/>(se-sim: 20-shard adversarial bug hunter)"] --> Core
+    SIM --> BMP
+    SIM --> FFI
     TS["bindings/typescript<br/>(typed JSON-RPC client)"] -.-> CLI
     TS -.-> FFI
 ```
 
 | Component | Purpose |
 |---|---|
-| [`crates/subcore`](crates/subcore) | Core engine (`#![forbid(unsafe_code)]`): exact timing, AST, 21 encodings (incl. 5 CJK), 30 subtitle codecs, CEA-708, MKV/MP4(elst+DASH)/TS demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, dictionaries & smart casing, roll-up/short-line merge, translation/dual-sub pipeline, WAV waveform/VAD, sync, search, undo/redo, and JSON-RPC 2.0 `SessionHost`. |
-| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs (`#![forbid(unsafe_code)]`): Blu-ray PGS (`.sup` + PTS grid frame-rate detector), DVD VobSub (`.idx`/`.sub`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
+| [`crates/subcore`](crates/subcore) | Core engine (`#![forbid(unsafe_code)]`): exact timing, AST, 21 encodings (incl. 5 CJK), 30 subtitle codecs, CEA-708, MKV/MP4(elst+DASH)/TS/MPEG-PS(VOB)/Teletext demuxers, Chapters, 42 `FixCommonErrors` rules, QC profiles, ASSA engine, Persian ZWNJ/orthography, `OcrFixEngine`, linear-time PikeVM regex & `MultipleReplace`, `CueSelection`, `Batch Convert`, sync, undo/redo, and JSON-RPC 2.0 `SessionHost`. |
+| [`crates/subbitmap`](crates/subbitmap) | Binary bitmap subtitle codecs (`#![forbid(unsafe_code)]`, 8K UHD DoS-hardened): Blu-ray PGS (`.sup` + PTS grid frame-rate detector), DVD VobSub (`.idx`/`.sub`/`decode_vob_stream`), DVB Subtitles (ETS 300 743), BDN XML + zero-dependency PNG exporter, BT.709 YCbCr ↔ RGBA, trimming, and OCR binarization. |
 | [`crates/subffi`](crates/subffi) | Stable **C ABI** (`cdylib` + `staticlib`) with [`include/subcore.h`](crates/subffi/include/subcore.h) for C/C++/Qt, C#, Swift, Go, Dart/Flutter, and Python (`ctypes`/`cffi`). |
 | [`crates/subtool`](crates/subtool) | Headless CLI (`#![forbid(unsafe_code)]`) inspired by `seconv`, plus `subtool serve` (newline-delimited JSON-RPC 2.0 over `stdin`/`stdout`). |
+| [`simulator`](simulator) | Zero-dependency **20-shard adversarial stress & bug-hunt simulator (`se-sim`)** saturating 20 concurrent GitHub Actions workers (`848,953` EXTREME cases, `0` bugs). See [`simulator/README.md`](simulator/README.md). |
 | [`bindings/typescript`](bindings/typescript/subcore-client.ts) | Zero-dependency typed TypeScript client (`SubcoreClient`) for Tauri, Electron, SolidJS/React, and WASM. |
 
 ---
@@ -176,14 +182,25 @@ subtool fix raw.fa.srt clean.fa.srt --rules persian,rtl-bidi --bidi rle --persia
 # Broadcast QC
 subtool qc clean.fa.srt --profile netflix-fa
 
-# Sync: shift, rational FPS conversion, or multi-point least-squares regression
+# Sync: shift, rational FPS conversion, multi-point / piecewise, or reference auto-sync
 subtool sync movie.srt synced.srt \
   --point 00:01:00,000=00:01:02,500 \
   --point 01:00:00,000=01:00:05,200
+subtool sync-ref drifted.srt reference.srt aligned.srt
 
-# Merge bilingual subtitles & tag-safe search/replace
+# Smart Persian ZWNJ/orthography, OCR fix & ASSA tools
+subtool persian-fix raw.fa.srt clean.fa.srt --preset standard --digits persian
+subtool ocr-fix ocr.srt clean.srt --lang en
+subtool assa-resample sub.ass sub.1080p.ass --width 1920 --height 1080 --layout-width 1920 --layout-height 1080
+subtool assa-karaoke sub.1080p.ass sub.kar.ass --kind kf
+
+# Recursive multi-stage Batch Convert
+subtool batch-convert ./subs_in --to vtt --out-dir ./subs_out --persian standard --ocr auto --qc netflix-fa
+
+# Merge bilingual subtitles & tag-safe search/replace / multiple-replace
 subtool merge-bilingual en.srt fa.srt dual.srt --color "#FFFF00"
 subtool replace movie.srt out.srt "old" "new" --whole-word
+subtool multi-replace raw.fa.srt clean.fa.srt --preset persian
 
 # Native container subtitle listing & extraction (no FFmpeg)
 subtool tracks movie.mkv
@@ -197,6 +214,27 @@ See [`docs/UI_INTEGRATION.md`](docs/UI_INTEGRATION.md) for complete Tauri, Elect
 
 ---
 
+## Adversarial Verification & Bugfix Hardening
+
+`SE-Core` ships with a dedicated zero-dependency 20-shard adversarial simulator ([`simulator/`](simulator/README.md)) that runs in parallel across **20 concurrent GitHub Actions workers** ([`.github/workflows/simulator.yml`](.github/workflows/simulator.yml)) — testing structure-aware binary fuzzing, ReDoS latency budgets, strict single-/multi-pass idempotency, dry-run differential equality, stateful `HistoryStack` Undo/Redo model checking, C ABI chaos, and 50,000-cue movie endurance.
+
+```sh
+# List all 20 adversarial shards
+cargo run --release -p se-sim -- list
+
+# Run a shard locally with a deterministic seed
+cargo run --release -p se-sim -- --suite s17_bitmap_codecs --seed 0x5EC0DE20270101 --iterations 8000
+
+# Trigger all 20 concurrent workers in GitHub Actions (standard / heavy / extreme)
+gh workflow run simulator.yml -f intensity=extreme -f seed=0x5EC0DE20270101
+```
+
+In **`v0.1.3`**, this 20-worker bug hunt executed **848,953 adversarial cases**, uncovered and fixed **13 genuine bugs** (including a 212-byte **4.29 GB PGS/DVB bitmap DoS bomb**, `apply_fixes_selected` cue numbering corruption, ASS `\p1` vector drawing corruption in OCR fix, Persian URL-after-digits corruption, and multi-pass `FixCommonErrors` oscillations), and verified **20/20 shards green with 0 bugs**.
+
+Read the complete root-cause breakdown of every fixed bug across `v0.1.1`–`v0.1.3` in [**`docs/BUGFIXES.md`**](docs/BUGFIXES.md) ([نسخه فارسی](docs/BUGFIXES.fa.md)).
+
+---
+
 ## Build, Lint & Test
 
 ```sh
@@ -206,9 +244,10 @@ cargo test --workspace --doc
 cargo build --release --workspace
 ```
 
-**Verified CI (Ubuntu 26.04 + Rust 1.101.0):**
-- Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 4 crates
-- Tests: **147 passing** (132 in `subcore` + 14 in `subbitmap` + 1 in `subffi`) + doc tests
+**Verified CI & Simulator (Ubuntu 26.04 + Rust 1.101.0):**
+- Strict Clippy (`-D warnings`): **0 errors, 0 warnings** across all 5 workspace crates
+- Automated Tests: **156 passing** (`140` in `subcore` + `15` in `subbitmap` + `1` in `subffi`) + doc tests
+- 20-Worker `EXTREME` Simulator: **848,953 cases**, **20/20 PASS**, **0 bugs**, **0 panics** (`1m52s` wall-clock)
 - End-to-end `subtool` release CLI & `subtool serve` smoke tests
 
 > **Windows note:** Running `cargo test` or linking native `.exe`/`.dll` binaries for `x86_64-pc-windows-msvc` requires the **Desktop development with C++** workload (for `link.exe`). `cargo clippy` and `cargo check` work without a linker.
