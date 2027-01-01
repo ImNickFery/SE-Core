@@ -207,11 +207,11 @@ impl FixRule {
             Self::FixDoubleGreaterThan => 4,
             Self::FixMusicNotation => 5,
             Self::RemoveHearingImpaired => 6,
-            Self::TrimLines => 7,
-            Self::FixDuplicateSpaces => 8,
-            Self::RemoveSpaceBetweenNumbers => 9,
-            Self::FixUnneededSpaces => 10,
-            Self::FixUnbalancedTags => 11,
+            Self::FixUnneededSpaces => 7,
+            Self::FixUnbalancedTags => 8,
+            Self::TrimLines => 9,
+            Self::FixDuplicateSpaces => 10,
+            Self::RemoveSpaceBetweenNumbers => 11,
             Self::FixEllipses => 12,
             Self::FixUnneededPeriods => 13,
             Self::FixMisreadQuotes => 14,
@@ -234,12 +234,12 @@ impl FixRule {
             Self::FixStartWithUppercaseLetterAfterColon => 31,
             Self::FixStartWithUppercaseLetterAfterParagraph => 32,
             Self::FixSpanishInvertedMarks => 33,
-            Self::FixShortDisplayTimes => 34,
-            Self::FixLongDisplayTimes => 35,
-            Self::FixOverlappingTimecodes => 36,
-            Self::FixShortGaps => 37,
-            Self::FixContinuationStyle => 38,
-            Self::FixShortLines => 39,
+            Self::FixShortLines => 34,
+            Self::FixShortDisplayTimes => 35,
+            Self::FixLongDisplayTimes => 36,
+            Self::FixOverlappingTimecodes => 37,
+            Self::FixShortGaps => 38,
+            Self::FixContinuationStyle => 39,
             Self::Fix3PlusLines => 40,
             Self::FixLongLines => 41,
             Self::FixRtlBiDi => 42,
@@ -657,9 +657,9 @@ fn fix_punctuation_spaces(text: &str) -> String {
                         // only strip spaces immediately BEFORE punctuation (not between dots).
                         let prev_is_dot = i > 0 && chars[i - 1] == '.';
                         let prev_is_space = i > 0 && chars[i - 1] == ' ';
-                        if !prev_is_dot && prev_is_space {
-                            // Keep space before standalone leading ellipsis only if preceded by punctuation/start?
-                            // Standard typography: no space before `.`, `,`, `!`, `?`, `:`, `;`, `...`.
+                        if !prev_is_dot && prev_is_space && !is_leading_dialogue_dash_prefix(&out) {
+                            // Standard typography: no space before `.`, `,`, `!`, `?`, `:`, `;`, `...`,
+                            // while preserving speaker dialogue dashes (`- ؟`, `- ?`, `- ...`).
                             while out.ends_with(' ') {
                                 out.pop();
                             }
@@ -1131,14 +1131,28 @@ fn fix_unneeded_periods(text: &str) -> String {
 }
 
 fn fix_missing_periods(text: &str) -> String {
-    let plain = crate::richtext::strip_tags(text);
-    let trimmed = plain.trim_end();
-    if trimmed.is_empty() || crate::rtl::line_is_rtl(trimmed) {
+    let raw_trimmed = text.trim_end();
+    if raw_trimmed.is_empty()
+        || raw_trimmed.ends_with(['>', '}'])
+        || raw_trimmed
+            .chars()
+            .last()
+            .is_some_and(crate::rtl::is_bidi_control)
+    {
+        return text.to_string();
+    }
+    let plain = crate::richtext::strip_tags(raw_trimmed);
+    let trimmed = plain.trim_end_matches(|c: char| {
+        c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+    });
+    let last_line = trimmed.rsplit('\n').next().unwrap_or("");
+    if trimmed.is_empty() || crate::rtl::line_is_rtl(trimmed) || crate::rtl::line_is_rtl(last_line)
+    {
         return text.to_string();
     }
     let last = trimmed.chars().last().unwrap();
-    if last.is_ascii_alphanumeric() && !text.trim_end().ends_with('>') {
-        format!("{}.", text.trim_end())
+    if last.is_ascii_alphanumeric() {
+        format!("{raw_trimmed}.")
     } else {
         text.to_string()
     }
@@ -1607,8 +1621,11 @@ fn fix_continuation_style(sub: &mut Subtitle, report: &mut FixReport) {
         {
             continue;
         }
-        // Skip cues already ending with terminal punctuation or ellipsis.
-        if cur_t.ends_with(['.', '!', '?', '…', ':', ';', '-']) {
+        // Skip cues already ending with terminal punctuation or ellipsis (ignoring trailing BiDi/diacritics).
+        let cur_vis_end = cur_t.trim_end_matches(|c: char| {
+            c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+        });
+        if cur_vis_end.ends_with(['.', '!', '?', '؟', '…', ':', ';', '؛', '-']) {
             continue;
         }
         // Continue when next cue begins with a lowercase letter.
@@ -1620,7 +1637,10 @@ fn fix_continuation_style(sub: &mut Subtitle, report: &mut FixReport) {
         }
         let (lead, body, trail) = split_outer_tags(&sub.cues[i].text);
         let trimmed_body = body.trim_end();
-        if !trimmed_body.ends_with(['.', '!', '?', '…']) {
+        let body_vis_end = trimmed_body.trim_end_matches(|c: char| {
+            c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+        });
+        if !body_vis_end.ends_with(['.', '!', '?', '؟', '…']) {
             let before = sub.cues[i].text.clone();
             sub.cues[i].text = format!("{lead}{trimmed_body}...{trail}");
             report.changes.push(FixChange {
@@ -1794,6 +1814,12 @@ fn fix_unneeded_spaces(text: &str) -> String {
 
 fn strip_leading_bidi_and_ws(s: &str) -> &str {
     s.trim_start_matches(|c: char| c.is_whitespace() || crate::rtl::is_bidi_control(c))
+}
+
+fn is_leading_dialogue_dash_prefix(s: &str) -> bool {
+    let (_, body, _) = split_outer_tags(s);
+    let vis = strip_leading_bidi_and_ws(body).trim_end();
+    matches!(vis, "-" | "–" | "—")
 }
 
 fn fix_hyphens_add_dash(text: &str) -> String {
