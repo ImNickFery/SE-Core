@@ -213,13 +213,13 @@ fn regression_dialogue_dash_before_punct_and_continuation_bidi_no_six_dots() {
         "hello world...\u{64b}\u{2069}",
     );
     sub.push_cue(
-        Timestamp::from_millis(4_700),
-        Timestamp::from_millis(6_000),
+        Timestamp::from_millis(5_000),
+        Timestamp::from_millis(6_500),
         "and then more",
     );
     sub.push_cue(
-        Timestamp::from_millis(7_000),
-        Timestamp::from_millis(8_500),
+        Timestamp::from_millis(7_500),
+        Timestamp::from_millis(9_000),
         "1080p world\n\u{202b}نمی‌دانم {\\fs0}world {\\i0}\u{202c}",
     );
 
@@ -235,7 +235,7 @@ fn regression_dialogue_dash_before_punct_and_continuation_bidi_no_six_dots() {
     let r3 = apply_fixes(&mut sub, &opts);
     assert_eq!(sub, snap);
     assert_eq!(r3.total_changes(), 0, "unexpected pass-3 changes: {:?}", r3.changes);
-    assert!(sub.cues[0].text.starts_with("- ؟") || sub.cues[0].text.contains("- ؟"));
-    assert!(!sub.cues[1].text.contains("......"));
-    assert!(!sub.cues[3].text.ends_with("\u{202c}."));
+    assert!(sub.cues[0].text.contains("- ؟"));
+    assert!(sub.cues.iter().all(|c| !c.text.contains("......")));
+    assert!(sub.cues.last().is_some_and(|c| !c.text.ends_with("\u{202c}.")));
 }

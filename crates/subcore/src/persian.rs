@@ -1079,8 +1079,15 @@ fn fix_persian_spacing(s: &str) -> String {
                 let is_ellipsis = next == '.'
                     && chars.get(i + 1) == Some(&'.')
                     && chars.get(i + 2) == Some(&'.');
-                if matches!(next, '،' | '؛' | '؟' | '!' | ':' | '»' | ')' | ']')
-                    || (next == '.' && !is_ellipsis)
+                let after_leading_dash = matches!(
+                    out.trim_start_matches(|c: char| {
+                        c.is_whitespace() || crate::rtl::is_bidi_control(c)
+                    }),
+                    "-" | "–" | "—"
+                );
+                if !after_leading_dash
+                    && (matches!(next, '،' | '؛' | '؟' | '!' | ':' | '»' | ')' | ']')
+                        || (next == '.' && !is_ellipsis))
                 {
                     continue;
                 }
